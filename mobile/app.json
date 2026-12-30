@@ -1,0 +1,27 @@
+{
+  "expo": {
+    "name": "LunaFlow Period Tracker",
+    "slug": "period-tracker",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.periodtracker.app"
+    },
+    "android": {
+      "package": "com.periodtracker.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#FFF1F2"
+      }
+    },
+    "web": {
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-notifications"
+    ]
+  }
+}
