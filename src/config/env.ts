@@ -23,7 +23,11 @@ const envSchema = z.object({
   NOTES_ENCRYPTION_PREVIOUS_KEYS: z.string().optional().default(''),
 
   RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(120),
+  RATE_LIMIT_IP_MAX: z.coerce.number().int().min(1).default(240),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).default(60_000),
+  // Fastify trustProxy: 'false' (default when no reverse proxy), hop count ('1'),
+  // 'loopback', or comma-separated trusted proxy IPs/CIDRs (e.g. '127.0.0.1,10.0.0.0/8')
+  TRUST_PROXY: z.string().default('false'),
 
   NOTIFICATION_PROVIDER: z.enum(['console', 'fcm', 'webhook']).default('console'),
   NOTIFICATION_POLL_INTERVAL_MS: z.coerce.number().int().min(10_000).default(300_000),
@@ -33,10 +37,31 @@ const envSchema = z.object({
   NOTIFICATION_WEBHOOK_SECRET: z.string().optional(),
 });
 
+export type TrustProxyFunction = (address: string, hop: number) => boolean;
+export type TrustProxySetting = boolean | string | string[] | TrustProxyFunction;
+
 export type AppConfig = z.infer<typeof envSchema> & {
   corsOriginList: string[];
   previousEncryptionKeys: Record<string, string>;
+  trustProxyConfig: TrustProxySetting;
 };
+
+export function parseTrustProxy(raw: string): TrustProxySetting {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.toLowerCase() === 'false') return false;
+  if (trimmed.toLowerCase() === 'true') return true;
+  if (/^\d+$/.test(trimmed)) {
+    const maxHops = Number(trimmed);
+    return (_address: string, hop: number) => hop <= maxHops;
+  }
+  if (trimmed.includes(',')) {
+    return trimmed
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  return trimmed;
+}
 
 export function parsePreviousKeys(raw: string): Record<string, string> {
   const map: Record<string, string> = {};
@@ -68,5 +93,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     ...parsed,
     corsOriginList,
     previousEncryptionKeys: parsePreviousKeys(parsed.NOTES_ENCRYPTION_PREVIOUS_KEYS),
+    trustProxyConfig: parseTrustProxy(parsed.TRUST_PROXY),
   };
 }

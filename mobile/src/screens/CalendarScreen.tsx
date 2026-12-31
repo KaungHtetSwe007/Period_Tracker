@@ -14,7 +14,7 @@ import { interpolate, MOOD_KEYS, SYMPTOM_KEYS, useI18n } from '../i18n';
 import { getTodayLocalIso, trackerApi } from '../services/api';
 import { hapticConfirm, hapticError, hapticSelection, hapticSuccess } from '../services/haptics';
 import { useTheme } from '../theme/ThemeContext';
-import { MAX_WEB_WIDTH, RADIUS } from '../theme/tokens';
+import { MAX_WEB_WIDTH, RADIUS, type ColorTokens } from '../theme/tokens';
 import type { DailyLog, DashboardState, FlowLevel, LhResult, Profile } from '../types/api';
 import { addCalendarDays, formatFullDate, formatMonthHeading } from '../utils/dates';
 
@@ -36,6 +36,82 @@ function getMonthBounds(year: number, month0: number) {
     firstWeekday,
   };
 }
+
+interface CalendarDayCellProps {
+  isoDate: string;
+  dayNum: number;
+  isFlow: boolean;
+  isSpotting: boolean;
+  isPredictedPeriod: boolean;
+  isFertile: boolean;
+  isOvulation: boolean;
+  isSelected: boolean;
+  isToday: boolean;
+  hasMeta: boolean;
+  colors: ColorTokens;
+  onSelect: (isoDate: string) => void;
+}
+
+const CalendarDayCell = React.memo(function CalendarDayCell({
+  isoDate,
+  dayNum,
+  isFlow,
+  isSpotting,
+  isPredictedPeriod,
+  isFertile,
+  isOvulation,
+  isSelected,
+  isToday,
+  hasMeta,
+  colors,
+  onSelect,
+}: CalendarDayCellProps) {
+  return (
+    <TouchableOpacity
+      style={styles.cell}
+      onPress={() => onSelect(isoDate)}
+      activeOpacity={0.7}
+      accessibilityRole="button"
+      accessibilityLabel={isoDate}
+    >
+      <View
+        style={[
+          styles.dayBubble,
+          isFertile && { backgroundColor: colors.ovulatorySoft },
+          isPredictedPeriod && {
+            borderWidth: 1.25,
+            borderStyle: 'dashed',
+            borderColor: colors.primary,
+            backgroundColor: colors.primarySoft,
+          },
+          isSpotting && {
+            backgroundColor: colors.primarySoft,
+            borderWidth: 1.5,
+            borderColor: colors.primary,
+          },
+          isFlow && { backgroundColor: colors.primary },
+          isSelected && { borderWidth: 2, borderColor: colors.text },
+        ]}
+      >
+        <AppText
+          variant="caption"
+          numeric
+          bounded
+          weight={isSelected || isToday || isFlow ? 'bold' : 'medium'}
+          color={isFlow ? colors.onPrimary : colors.text}
+          style={isToday && !isFlow ? styles.todayUnderline : undefined}
+        >
+          {dayNum}
+        </AppText>
+      </View>
+
+      <View style={styles.dotRow}>
+        {isOvulation ? <View style={[styles.dot, { backgroundColor: colors.ovulatory }]} /> : null}
+        {hasMeta ? <View style={[styles.dot, { backgroundColor: colors.follicular }]} /> : null}
+      </View>
+    </TouchableOpacity>
+  );
+});
 
 interface Props {
   refreshSignal: number;
@@ -268,6 +344,12 @@ export function CalendarScreen({ refreshSignal, onDataMutated }: Props) {
     return arr;
   }, [monthMeta.daysInMonth, monthMeta.firstWeekday, viewYear, viewMonth0]);
 
+  const handleSelectDate = useCallback((isoDate: string) => {
+    hapticSelection();
+    setSelectedDate(isoDate);
+    setStatusMsg(null);
+  }, []);
+
   const pred = dashboard?.predictions;
   const monthLabel = formatMonthHeading(viewYear, viewMonth0, lang);
   const hasExistingLog = Boolean(logsByDate[selectedDate]);
@@ -391,58 +473,21 @@ export function CalendarScreen({ refreshSignal, onDataMutated }: Props) {
                   Boolean(log?.notes));
 
               return (
-                <TouchableOpacity
+                <CalendarDayCell
                   key={isoDate}
-                  style={styles.cell}
-                  onPress={() => {
-                    hapticSelection();
-                    setSelectedDate(isoDate);
-                    setStatusMsg(null);
-                  }}
-                  activeOpacity={0.7}
-                  accessibilityRole="button"
-                  accessibilityLabel={isoDate}
-                >
-                  <View
-                    style={[
-                      styles.dayBubble,
-                      isFertile && { backgroundColor: colors.ovulatorySoft },
-                      isPredictedPeriod && {
-                        borderWidth: 1.25,
-                        borderStyle: 'dashed',
-                        borderColor: colors.primary,
-                        backgroundColor: colors.primarySoft,
-                      },
-                      isSpotting && {
-                        backgroundColor: colors.primarySoft,
-                        borderWidth: 1.5,
-                        borderColor: colors.primary,
-                      },
-                      isFlow && { backgroundColor: colors.primary },
-                      isSelected && { borderWidth: 2, borderColor: colors.text },
-                    ]}
-                  >
-                    <AppText
-                      variant="caption"
-                      numeric
-                      bounded
-                      weight={isSelected || isToday || isFlow ? 'bold' : 'medium'}
-                      color={isFlow ? colors.onPrimary : colors.text}
-                      style={isToday && !isFlow ? styles.todayUnderline : undefined}
-                    >
-                      {dayNum}
-                    </AppText>
-                  </View>
-
-                  <View style={styles.dotRow}>
-                    {isOvulation ? (
-                      <View style={[styles.dot, { backgroundColor: colors.ovulatory }]} />
-                    ) : null}
-                    {hasMeta ? (
-                      <View style={[styles.dot, { backgroundColor: colors.follicular }]} />
-                    ) : null}
-                  </View>
-                </TouchableOpacity>
+                  isoDate={isoDate}
+                  dayNum={dayNum}
+                  isFlow={isFlow}
+                  isSpotting={isSpotting}
+                  isPredictedPeriod={Boolean(isPredictedPeriod)}
+                  isFertile={Boolean(isFertile)}
+                  isOvulation={Boolean(isOvulation)}
+                  isSelected={isSelected}
+                  isToday={isToday}
+                  hasMeta={hasMeta}
+                  colors={colors}
+                  onSelect={handleSelectDate}
+                />
               );
             })}
           </View>

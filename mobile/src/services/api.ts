@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import type {
   Cycle,
@@ -13,8 +14,35 @@ import type {
 } from '../types/api';
 import { supabase } from './supabase';
 
+function extractMetroHost(): string | null {
+  const hostUri =
+    Constants.expoConfig?.hostUri ??
+    (Constants as unknown as { manifest2?: { extra?: { expoClient?: { hostUri?: string } } } })
+      .manifest2?.extra?.expoClient?.hostUri ??
+    null;
+
+  if (!hostUri) return null;
+  const host = hostUri.split(':')[0]?.trim();
+  if (!host || host === 'localhost' || host === '127.0.0.1') return null;
+  return host;
+}
+
 function resolveApiBaseUrl(): string {
   const configured = process.env.EXPO_PUBLIC_API_URL?.trim();
+  // Always honor production HTTPS endpoints verbatim
+  if (configured && configured.startsWith('https://')) {
+    return configured.replace(/\/+$/, '');
+  }
+
+  // In Expo Go on a physical phone, auto-detect the laptop's current Wi-Fi IP from Metro
+  // so switching Wi-Fi networks never requires manually editing mobile/.env
+  if (Platform.OS !== 'web') {
+    const metroHost = extractMetroHost();
+    if (metroHost) {
+      return `http://${metroHost}:3000`;
+    }
+  }
+
   if (configured) return configured.replace(/\/+$/, '');
   return Platform.OS === 'android' ? 'http://10.0.2.2:3000' : 'http://localhost:3000';
 }
@@ -122,6 +150,27 @@ export const trackerApi = {
   }): Promise<{ log: DailyLog; dashboard: DashboardState }> {
     return apiRequest('/v1/logs', {
       method: 'POST',
+      body: {
+        ...payload,
+        reference_date: payload.reference_date ?? getTodayLocalIso(),
+      },
+    });
+  },
+
+  patchLog(
+    date: string,
+    payload: {
+      flow_level?: FlowLevel;
+      symptoms?: string[];
+      mood?: string | null;
+      bbt_c?: number | null;
+      lh_result?: LhResult | null;
+      notes?: string | null;
+      reference_date?: string;
+    },
+  ): Promise<{ log: DailyLog; dashboard: DashboardState }> {
+    return apiRequest(`/v1/logs/${encodeURIComponent(date)}`, {
+      method: 'PATCH',
       body: {
         ...payload,
         reference_date: payload.reference_date ?? getTodayLocalIso(),

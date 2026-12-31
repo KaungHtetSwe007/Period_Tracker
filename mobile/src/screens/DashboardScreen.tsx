@@ -90,16 +90,10 @@ export function DashboardScreen({
     setError(null);
     try {
       const today = getTodayLocalIso();
-      const existingRes = await trackerApi.listLogs(today, today);
-      const existing = existingRes.logs[0];
-
-      const res = await trackerApi.upsertLog({
-        date: today,
+      // Single round-trip PATCH preserves existing symptoms, mood, BBT, LH, and encrypted notes
+      const res = await trackerApi.patchLog(today, {
         flow_level: flow,
-        symptoms: existing?.symptoms ?? [],
-        mood: existing?.mood ?? null,
-        bbt_c: existing?.bbt_c ?? null,
-        lh_result: existing?.lh_result ?? null,
+        reference_date: today,
       });
 
       setTodayFlow(flow);

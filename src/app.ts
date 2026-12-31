@@ -47,7 +47,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
               censor: '[REDACTED]',
             },
           },
-    trustProxy: true,
+    // P0 Fix #2: Only trust configured proxy hops/CIDRs (false by default when no reverse proxy)
+    trustProxy: config.trustProxyConfig,
     bodyLimit: 256 * 1024, // 256 KiB cap
     requestIdHeader: 'x-request-id',
   });
@@ -60,7 +61,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   // CORS
   await app.register(cors, {
     origin: config.corsOriginList.includes('*') ? true : config.corsOriginList,
-    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Authorization', 'Content-Type', 'X-Request-Id'],
     credentials: true,
   });
@@ -70,12 +71,13 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     threshold: 1024,
   });
 
-  // Per-user / IP rate limiting
+  // P1 Fix #3: Tier 1 global IP-based rate limit (runs onRequest before authentication)
   if (!options.disableRateLimit) {
     await app.register(rateLimit, {
-      max: config.RATE_LIMIT_MAX,
+      hook: 'onRequest',
+      max: config.RATE_LIMIT_IP_MAX,
       timeWindow: config.RATE_LIMIT_WINDOW_MS,
-      keyGenerator: (req) => req.authContext?.userId ?? req.ip,
+      keyGenerator: (req) => `ip:${req.ip}`,
     });
   }
 
@@ -189,6 +191,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   await registerV1Routes(app, {
     authPreHandler,
     hardDeleteAccount,
+    userRateLimit: options.disableRateLimit
+      ? undefined
+      : {
+          max: config.RATE_LIMIT_MAX,
+          timeWindow: config.RATE_LIMIT_WINDOW_MS,
+        },
   });
 
   return app;

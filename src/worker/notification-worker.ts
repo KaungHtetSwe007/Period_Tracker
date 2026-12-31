@@ -10,12 +10,21 @@ export interface ReminderBatchReport {
 }
 
 /**
- * Formats lock-screen-safe discreet notification copy.
- * When `discreet_notifications` is true, never includes explicit menstrual/health terms.
+ * Formats lock-screen-safe notification copy.
+ * PRIVACY RULE (P0): When `discreet_notifications` is true, ALWAYS prioritize
+ * generic lock-screen copy and NEVER display `custom_message` (which may contain
+ * sensitive health terms saved while discreet mode was off).
  */
 export function buildReminderCopy(reminder: DueReminderRow): { title: string; body: string } {
   const days = reminder.reminder_days_before;
   const daysPhrase = days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`;
+
+  if (reminder.discreet_notifications) {
+    return {
+      title: 'Calendar Reminder',
+      body: days === 0 ? 'Upcoming event is today.' : `Upcoming event ${daysPhrase}.`,
+    };
+  }
 
   if (reminder.custom_message && reminder.custom_message.trim().length > 0) {
     const rendered = reminder.custom_message
@@ -24,13 +33,6 @@ export function buildReminderCopy(reminder: DueReminderRow): { title: string; bo
     return {
       title: 'Reminder',
       body: rendered,
-    };
-  }
-
-  if (reminder.discreet_notifications) {
-    return {
-      title: 'Calendar Reminder',
-      body: days === 0 ? 'Upcoming event is today.' : `Upcoming event ${daysPhrase}.`,
     };
   }
 
@@ -45,24 +47,29 @@ export function buildReminderCopy(reminder: DueReminderRow): { title: string; bo
 
 /**
  * Runs a single reminder check cycle using the service_role Supabase client:
- * 1. Calls `get_due_period_reminders(now)` (evaluates local time per user timezone)
- * 2. Dispatches push notifications with bounded concurrency
- * 3. Batch-marks delivered reminders via `mark_reminders_sent` for idempotency
+ * 1. Atomically claims due reminders via `claim_due_period_reminders` (`FOR UPDATE SKIP LOCKED` + lease)
+ *    so multiple horizontally-scaled workers NEVER send duplicate push notifications.
+ * 2. Dispatches push notifications with bounded concurrency.
+ * 3. Batch-marks delivered reminders via `mark_reminders_sent` (sets `last_notified_for_date` & clears lease)
+ *    and immediately releases failed token claims via `release_reminder_claims` for clean retry.
  */
 export async function runReminderBatch(
   adminClient: SupabaseClient,
   provider: NotificationProvider,
   now: Date = new Date(),
   concurrency = 10,
+  leaseSeconds = 300,
 ): Promise<ReminderBatchReport> {
   const checkedAt = now.toISOString();
 
-  const { data, error } = await adminClient.rpc('get_due_period_reminders', {
+  const { data, error } = await adminClient.rpc('claim_due_period_reminders', {
     p_utc_now: checkedAt,
+    p_lease_seconds: leaseSeconds,
+    p_batch_limit: 200,
   });
 
   if (error) {
-    throw new Error(`Failed to fetch due reminders: ${error.message}`);
+    throw new Error(`Failed to claim due reminders: ${error.message}`);
   }
 
   const dueReminders = (data ?? []) as DueReminderRow[];
@@ -72,7 +79,7 @@ export async function runReminderBatch(
 
   const succeededTokenIds: string[] = [];
   const succeededTargetDates: string[] = [];
-  let failedCount = 0;
+  const failedTokenIds: string[] = [];
 
   // Bounded concurrency worker pool for high throughput without overwhelming FCM/APNs
   let cursor = 0;
@@ -103,16 +110,16 @@ export async function runReminderBatch(
             succeededTokenIds.push(reminder.push_token_id);
             succeededTargetDates.push(reminder.next_period_start);
           } else {
-            failedCount++;
+            failedTokenIds.push(reminder.push_token_id);
           }
         } catch {
-          failedCount++;
+          failedTokenIds.push(reminder.push_token_id);
         }
       }
     }),
   );
 
-  // Batch-update last_notified_for_date in 1 single SQL call
+  // Batch-update last_notified_for_date & release lease for succeeded tokens
   if (succeededTokenIds.length > 0) {
     const { error: markError } = await adminClient.rpc('mark_reminders_sent', {
       p_token_ids: succeededTokenIds,
@@ -123,10 +130,17 @@ export async function runReminderBatch(
     }
   }
 
+  // Immediately release claims for failed sends so transient errors can retry on next tick
+  if (failedTokenIds.length > 0) {
+    await adminClient.rpc('release_reminder_claims', {
+      p_token_ids: failedTokenIds,
+    });
+  }
+
   return {
     checkedAt,
     dueCount: dueReminders.length,
     sentCount: succeededTokenIds.length,
-    failedCount,
+    failedCount: failedTokenIds.length,
   };
 }

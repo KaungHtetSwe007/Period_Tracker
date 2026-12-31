@@ -29,6 +29,16 @@ export interface UpsertDailyLogInput {
   reference_date?: string; // optional client local today for dashboard calculation
 }
 
+export interface PatchDailyLogInput {
+  flow_level?: FlowLevel;
+  symptoms?: string[];
+  mood?: string | null;
+  bbt_c?: number | null;
+  lh_result?: LhResult | null;
+  notes?: string | null;
+  reference_date?: string;
+}
+
 /**
  * Escapes a value for RFC-4180 CSV output while neutralizing spreadsheet formula injection.
  */
@@ -117,6 +127,80 @@ export class TrackerService {
     const dashboardDate =
       input.reference_date ?? getLocalDateInTimezone(snapshot.profile.timezone);
     const latestCycle = committed.cycles[0] ?? null; // ordered DESC by start_date
+
+    const dashboard = computeDashboardState({
+      date: dashboardDate,
+      profile: snapshot.profile,
+      latestCycle,
+      prediction: committed.prediction,
+      todayFlowLevel: dashboardDate === savedLog.log_date ? savedLog.flow_level : undefined,
+    });
+
+    return {
+      log: this.decryptLogRow(savedLog),
+      dashboard,
+    };
+  }
+
+  /**
+   * True partial update (`PATCH /v1/logs/:date`): updates ONLY fields explicitly
+   * provided in the request payload, preserving all omitted columns untouched.
+   */
+  async patchLog(
+    date: string,
+    input: PatchDailyLogInput,
+  ): Promise<{
+    log: DailyLogPublic;
+    dashboard: DashboardState;
+  }> {
+    const has = (key: keyof PatchDailyLogInput) =>
+      Object.prototype.hasOwnProperty.call(input, key) && input[key] !== undefined;
+
+    const updateFlow = has('flow_level');
+    const updateSymptoms = has('symptoms');
+    const updateMood = has('mood');
+    const updateBbt = has('bbt_c');
+    const updateLh = has('lh_result');
+    const updateNotes = has('notes');
+
+    const encryptedNotes = updateNotes
+      ? this.cipher.encryptNullable(input.notes ?? null, {
+          userId: this.userId,
+          logDate: date,
+        })
+      : null;
+
+    const normalizedSymptoms = updateSymptoms
+      ? Array.from(
+          new Set((input.symptoms ?? []).map((s) => s.trim().toLowerCase()).filter(Boolean)),
+        )
+      : undefined;
+
+    const { saved_log: savedLog, snapshot } = await this.repo.patchDailyLogAndSnapshot({
+      log_date: date,
+      flow_level: input.flow_level,
+      update_flow: updateFlow,
+      symptoms: normalizedSymptoms,
+      update_symptoms: updateSymptoms,
+      mood: updateMood ? (input.mood?.trim().toLowerCase() || null) : undefined,
+      update_mood: updateMood,
+      bbt_c: input.bbt_c,
+      update_bbt: updateBbt,
+      lh_result: input.lh_result,
+      update_lh: updateLh,
+      notes_encrypted: encryptedNotes,
+      update_notes: updateNotes,
+    });
+
+    const engineResult = runCycleEngine(snapshot);
+    const committed = await this.repo.commitCycleEngineState(
+      engineResult.cycles,
+      engineResult.prediction,
+    );
+
+    const dashboardDate =
+      input.reference_date ?? getLocalDateInTimezone(snapshot.profile.timezone);
+    const latestCycle = committed.cycles[0] ?? null;
 
     const dashboard = computeDashboardState({
       date: dashboardDate,

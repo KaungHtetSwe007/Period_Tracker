@@ -1,3 +1,4 @@
+import rateLimit from '@fastify/rate-limit';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { isValidIsoDate } from '../engine/date-math.js';
@@ -27,6 +28,41 @@ const upsertLogBodySchema = z.object({
   lh_result: lhResultSchema.nullable().optional(),
   notes: z.string().max(10_000).nullable().optional(),
   reference_date: isoDateSchema.optional(),
+});
+
+const putLogBodySchema = z.object({
+  flow_level: flowLevelSchema.optional().default('none'),
+  symptoms: z.array(z.string().trim().min(1).max(64)).max(50).optional().default([]),
+  mood: z.string().trim().max(64).nullable().optional().default(null),
+  bbt_c: z.number().min(34.0).max(42.0).nullable().optional().default(null),
+  lh_result: lhResultSchema.nullable().optional().default(null),
+  notes: z.string().max(10_000).nullable().optional().default(null),
+  reference_date: isoDateSchema.optional(),
+});
+
+const patchLogBodySchema = z
+  .object({
+    flow_level: flowLevelSchema.optional(),
+    symptoms: z.array(z.string().trim().min(1).max(64)).max(50).optional(),
+    mood: z.string().trim().max(64).nullable().optional(),
+    bbt_c: z.number().min(34.0).max(42.0).nullable().optional(),
+    lh_result: lhResultSchema.nullable().optional(),
+    notes: z.string().max(10_000).nullable().optional(),
+    reference_date: isoDateSchema.optional(),
+  })
+  .refine(
+    (obj) =>
+      obj.flow_level !== undefined ||
+      obj.symptoms !== undefined ||
+      obj.mood !== undefined ||
+      obj.bbt_c !== undefined ||
+      obj.lh_result !== undefined ||
+      obj.notes !== undefined,
+    { message: 'At least one daily log field must be provided for PATCH' },
+  );
+
+const dateParamSchema = z.object({
+  date: isoDateSchema,
 });
 
 const listLogsQuerySchema = z
@@ -119,6 +155,10 @@ const deleteAccountBodySchema = z.object({
 export interface V1RoutesOptions {
   authPreHandler: (request: any, reply: any) => Promise<void>;
   hardDeleteAccount: (userId: string, accessToken: string) => Promise<void>;
+  userRateLimit?: {
+    max: number;
+    timeWindow: number;
+  };
 }
 
 export async function registerV1Routes(
@@ -127,12 +167,42 @@ export async function registerV1Routes(
 ): Promise<void> {
   app.register(
     async function v1Scope(v1) {
+      // Authenticate FIRST so per-user rate limiting has a verified `authContext.userId`
       v1.addHook('preHandler', options.authPreHandler);
 
-      // POST /v1/logs — Upsert daily log, synchronously run cycle engine, return updated dashboard
+      // P1 Fix #3: Per-authenticated-user rate limiting isolated from global IP rate limiting
+      if (options.userRateLimit) {
+        await v1.register(rateLimit, {
+          hook: 'preHandler',
+          max: options.userRateLimit.max,
+          timeWindow: options.userRateLimit.timeWindow,
+          keyGenerator: (req) => `user:${req.authContext?.userId ?? req.ip}`,
+        });
+      }
+
+      // POST /v1/logs — Full upsert daily log, synchronously run cycle engine, return updated dashboard
       v1.post('/logs', async (request, reply) => {
         const body = upsertLogBodySchema.parse(request.body);
         const result = await request.trackerService!.upsertLog(body);
+        return reply.code(200).send(result);
+      });
+
+      // PUT /v1/logs/:date — Explicit full replacement of a daily log (resets omitted optional fields)
+      v1.put('/logs/:date', async (request, reply) => {
+        const params = dateParamSchema.parse(request.params);
+        const body = putLogBodySchema.parse(request.body);
+        const result = await request.trackerService!.upsertLog({
+          date: params.date,
+          ...body,
+        });
+        return reply.code(200).send(result);
+      });
+
+      // PATCH /v1/logs/:date — True partial update (omitted fields preserve existing DB values)
+      v1.patch('/logs/:date', async (request, reply) => {
+        const params = dateParamSchema.parse(request.params);
+        const body = patchLogBodySchema.parse(request.body);
+        const result = await request.trackerService!.patchLog(params.date, body);
         return reply.code(200).send(result);
       });
 
@@ -224,10 +294,16 @@ export async function registerV1Routes(
         return reply.code(200).send({ deleted: true });
       });
 
-      // GET /v1/export?format=json|csv — One-click data portability export
+      // GET /v1/export?format=json|csv — One-click data portability export (strict no-cache headers)
       v1.get('/export', async (request, reply) => {
         const query = exportQuerySchema.parse(request.query);
         const dateStamp = new Date().toISOString().slice(0, 10);
+
+        reply
+          .header('Cache-Control', 'no-store, no-cache, must-revalidate, private')
+          .header('Pragma', 'no-cache')
+          .header('Expires', '0')
+          .header('X-Content-Type-Options', 'nosniff');
 
         if (query.format === 'csv') {
           const csv = await request.trackerService!.exportCsv();
@@ -238,7 +314,6 @@ export async function registerV1Routes(
               'Content-Disposition',
               `attachment; filename="period-tracker-logs-${dateStamp}.csv"`,
             )
-            .header('Cache-Control', 'no-store')
             .send(csv);
         }
 
@@ -250,7 +325,6 @@ export async function registerV1Routes(
             'Content-Disposition',
             `attachment; filename="period-tracker-export-${dateStamp}.json"`,
           )
-          .header('Cache-Control', 'no-store')
           .send(payload);
       });
 

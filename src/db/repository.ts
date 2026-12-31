@@ -27,6 +27,22 @@ export interface UpsertDailyLogRepoInput {
   update_notes: boolean;
 }
 
+export interface PatchDailyLogRepoInput {
+  log_date: string;
+  flow_level?: FlowLevel;
+  update_flow: boolean;
+  symptoms?: string[];
+  update_symptoms: boolean;
+  mood?: string | null;
+  update_mood: boolean;
+  bbt_c?: number | null;
+  update_bbt: boolean;
+  lh_result?: LhResult | null;
+  update_lh: boolean;
+  notes_encrypted?: string | null;
+  update_notes: boolean;
+}
+
 export interface ProfilePatchInput {
   display_name?: string | null;
   birth_year?: number | null;
@@ -53,6 +69,9 @@ export interface TrackerRepository {
   updateProfile(patch: ProfilePatchInput): Promise<ProfileRow>;
   upsertDailyLogAndSnapshot(
     input: UpsertDailyLogRepoInput,
+  ): Promise<{ saved_log: DailyLogRow; snapshot: EngineSnapshot }>;
+  patchDailyLogAndSnapshot(
+    input: PatchDailyLogRepoInput,
   ): Promise<{ saved_log: DailyLogRow; snapshot: EngineSnapshot }>;
   deleteDailyLogAndSnapshot(
     logDate: string,
@@ -139,9 +158,30 @@ export class SupabaseTrackerRepository implements TrackerRepository {
   }
 
   async updateProfile(patch: ProfilePatchInput): Promise<ProfileRow> {
+    // Strip undefined values so omitted fields are never touched
+    const cleanPatch: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(patch)) {
+      if (v !== undefined) {
+        cleanPatch[k] = v;
+      }
+    }
+
+    // Ensure profile row exists without overwriting any existing columns
+    const { error: ensureErr } = await this.client
+      .from('profiles')
+      .upsert({ user_id: this.userId }, { onConflict: 'user_id', ignoreDuplicates: true });
+
+    if (ensureErr) throwPostgrestError('Failed to ensure profile exists', ensureErr);
+
+    if (Object.keys(cleanPatch).length === 0) {
+      return this.getProfile();
+    }
+
+    // Explicit UPDATE guarantees omitted profile fields preserve their persisted values
     const { data, error } = await this.client
       .from('profiles')
-      .upsert({ user_id: this.userId, ...patch }, { onConflict: 'user_id' })
+      .update(cleanPatch)
+      .eq('user_id', this.userId)
       .select('*')
       .single();
 
@@ -164,6 +204,29 @@ export class SupabaseTrackerRepository implements TrackerRepository {
     });
 
     if (error) throwPostgrestError('Failed to upsert daily log', error);
+    return data as { saved_log: DailyLogRow; snapshot: EngineSnapshot };
+  }
+
+  async patchDailyLogAndSnapshot(
+    input: PatchDailyLogRepoInput,
+  ): Promise<{ saved_log: DailyLogRow; snapshot: EngineSnapshot }> {
+    const { data, error } = await this.client.rpc('patch_daily_log_and_snapshot', {
+      p_log_date: input.log_date,
+      p_flow_level: input.flow_level ?? 'none',
+      p_update_flow: input.update_flow,
+      p_symptoms: input.symptoms ?? [],
+      p_update_symptoms: input.update_symptoms,
+      p_mood: input.mood ?? null,
+      p_update_mood: input.update_mood,
+      p_bbt_c: input.bbt_c ?? null,
+      p_update_bbt: input.update_bbt,
+      p_lh_result: input.lh_result ?? null,
+      p_update_lh: input.update_lh,
+      p_notes_encrypted: input.notes_encrypted ?? null,
+      p_update_notes: input.update_notes,
+    });
+
+    if (error) throwPostgrestError('Failed to patch daily log', error);
     return data as { saved_log: DailyLogRow; snapshot: EngineSnapshot };
   }
 
