@@ -1,6 +1,8 @@
 import rateLimit from '@fastify/rate-limit';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import type { AppConfig } from '../config/env.js';
+import { createUserSupabaseClient } from '../db/supabase.js';
 import { isValidIsoDate } from '../engine/date-math.js';
 
 const isoDateSchema = z
@@ -105,6 +107,7 @@ const patchProfileBodySchema = z
     display_name: z.string().trim().max(60).nullable().optional(),
     birth_year: z.number().int().min(1940).max(2020).nullable().optional(),
     avatar_color: avatarColorSchema.optional(),
+    avatar_url: z.string().url().max(2000).nullable().optional(),
     timezone: z
       .string()
       .min(1)
@@ -153,6 +156,7 @@ const deleteAccountBodySchema = z.object({
 });
 
 export interface V1RoutesOptions {
+  config: AppConfig;
   authPreHandler: (request: any, reply: any) => Promise<void>;
   hardDeleteAccount: (userId: string, accessToken: string) => Promise<void>;
   userRateLimit?: {
@@ -266,6 +270,43 @@ export async function registerV1Routes(
         const body = patchProfileBodySchema.parse(request.body);
         const result = await request.trackerService!.updateProfile(body);
         return reply.code(200).send(result);
+      });
+
+      // GET /v1/messages/unread — Fetch unread gift pop-up messages for Win (RLS-enforced)
+      v1.get('/messages/unread', async (request, reply) => {
+        const userClient = createUserSupabaseClient(
+          options.config,
+          request.authContext!.accessToken,
+        );
+        const { data, error } = await userClient
+          .from('gift_messages')
+          .select('id, title, body, is_read, created_at')
+          .eq('is_read', false)
+          .order('created_at', { ascending: false })
+          .limit(10);
+
+        if (error) {
+          return reply.code(500).send({ error: 'DatabaseError', message: error.message });
+        }
+        return reply.code(200).send({ messages: data ?? [] });
+      });
+
+      // POST /v1/messages/:id/read — Mark a gift pop-up message as read
+      v1.post('/messages/:id/read', async (request, reply) => {
+        const params = z.object({ id: z.string().uuid() }).parse(request.params);
+        const userClient = createUserSupabaseClient(
+          options.config,
+          request.authContext!.accessToken,
+        );
+        const { error } = await userClient
+          .from('gift_messages')
+          .update({ is_read: true, read_at: new Date().toISOString() })
+          .eq('id', params.id);
+
+        if (error) {
+          return reply.code(500).send({ error: 'DatabaseError', message: error.message });
+        }
+        return reply.code(200).send({ read: true });
       });
 
       // GET /v1/push-tokens

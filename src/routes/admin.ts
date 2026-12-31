@@ -1,0 +1,267 @@
+import crypto from 'node:crypto';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import type { AppConfig } from '../config/env.js';
+import { createAdminSupabaseClient } from '../db/supabase.js';
+
+const createMessageSchema = z.object({
+  title: z.string().trim().min(1, 'Title is required').max(120),
+  body: z.string().trim().min(1, 'Message is required').max(1000),
+});
+
+function timingSafeMatch(expected: string, provided: string): boolean {
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(provided, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function verifyAdmin(config: AppConfig, request: FastifyRequest, reply: FastifyReply): boolean {
+  if (!config.ADMIN_SECRET || config.ADMIN_SECRET.length < 6) {
+    void reply.code(503).send({
+      error: 'AdminNotConfigured',
+      message: 'Set ADMIN_SECRET (min 6 chars) in server environment variables to enable /admin.',
+    });
+    return false;
+  }
+  const provided = String(request.headers['x-admin-secret'] ?? '');
+  if (!provided || !timingSafeMatch(config.ADMIN_SECRET, provided)) {
+    void reply.code(401).send({
+      error: 'Unauthorized',
+      message: 'Invalid admin password.',
+    });
+    return false;
+  }
+  return true;
+}
+
+const ADMIN_HTML = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Win | Care Message Admin</title>
+  <style>
+    :root { --bg:#FAF9F7; --surface:#FFFFFF; --border:#E9E3DC; --text:#181516; --muted:#645C60; --rose:#C84B59; --rose-soft:#FBECEF; --ok:#1D7A5F; --ok-soft:#E6F5F0; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); padding:20px; }
+    .wrap { max-width: 560px; margin: 0 auto; }
+    .header { display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; }
+    .badge { font-size:11px; font-weight:700; letter-spacing:0.08em; color:var(--rose); background:var(--rose-soft); padding:4px 10px; border-radius:999px; }
+    h1 { font-size:22px; margin:4px 0 0; }
+    .card { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:20px; margin-bottom:16px; }
+    label { display:block; font-size:12px; font-weight:600; color:var(--muted); margin-bottom:6px; }
+    input, textarea { width:100%; border:1px solid var(--border); border-radius:10px; padding:11px 12px; font-size:14px; font-family:inherit; background:#F8F5F1; color:var(--text); margin-bottom:12px; }
+    textarea { min-height:96px; resize:vertical; }
+    button { border:none; border-radius:999px; padding:11px 20px; font-size:14px; font-weight:600; cursor:pointer; }
+    .btn-primary { background:var(--rose); color:#fff; width:100%; }
+    .btn-secondary { background:#181516; color:#fff; }
+    .btn-del { background:transparent; color:#B93838; font-size:12px; padding:4px 8px; }
+    .status { font-size:13px; padding:10px 12px; border-radius:10px; margin-bottom:12px; display:none; }
+    .status.ok { display:block; background:var(--ok-soft); color:var(--ok); }
+    .status.err { display:block; background:#FCEAEA; color:#B93838; }
+    .msg-item { border-top:1px solid var(--border); padding:12px 0; }
+    .msg-item:first-child { border-top:none; padding-top:0; }
+    .msg-top { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+    .msg-title { font-weight:700; font-size:14px; }
+    .msg-body { font-size:13.5px; color:var(--muted); margin:6px 0; white-space:pre-wrap; line-height:1.5; }
+    .msg-meta { font-size:11.5px; color:#968D91; display:flex; gap:10px; align-items:center; }
+    .pill-read { background:var(--ok-soft); color:var(--ok); padding:2px 8px; border-radius:999px; font-weight:600; }
+    .pill-unread { background:var(--rose-soft); color:var(--rose); padding:2px 8px; border-radius:999px; font-weight:600; }
+    .hidden { display:none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <div>
+        <span class="badge">FOR WIN</span>
+        <h1>Pop-Up Message Admin</h1>
+      </div>
+      <button id="logoutBtn" class="btn-del hidden" onclick="logout()">Lock</button>
+    </div>
+
+    <div id="loginCard" class="card">
+      <label for="secretInput">Admin Password (ADMIN_SECRET)</label>
+      <input id="secretInput" type="password" placeholder="Enter your admin password" />
+      <div id="loginErr" class="status"></div>
+      <button class="btn-secondary" style="width:100%" onclick="login()">Unlock Admin Panel</button>
+    </div>
+
+    <div id="appArea" class="hidden">
+      <div class="card">
+        <div id="sendStatus" class="status"></div>
+        <label for="titleInput">Pop-Up Title (ခေါင်းစဉ်)</label>
+        <input id="titleInput" type="text" maxlength="120" placeholder="e.g. Win အတွက် မှာစကားလေး" />
+        <label for="bodyInput">Message (ပို့ချင်တဲ့ စာသား)</label>
+        <textarea id="bodyInput" maxlength="1000" placeholder="ရေများများသောက်ပြီး ဂရုစိုက်ပါနော်..."></textarea>
+        <button class="btn-primary" onclick="sendMessage()">Send Pop-Up to Win</button>
+      </div>
+
+      <div class="card">
+        <div class="msg-top" style="margin-bottom:12px">
+          <strong style="font-size:14px">Sent Messages</strong>
+          <button class="btn-del" style="color:var(--muted)" onclick="loadMessages()">Refresh</button>
+        </div>
+        <div id="messagesList" style="font-size:13px;color:var(--muted)">Loading...</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const KEY = 'win_admin_secret';
+    let secret = sessionStorage.getItem(KEY) || '';
+
+    function showStatus(elId, type, text) {
+      const el = document.getElementById(elId);
+      el.className = 'status ' + type;
+      el.textContent = text;
+    }
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, {
+        ...opts,
+        headers: { 'Content-Type': 'application/json', 'x-admin-secret': secret, ...(opts.headers || {}) },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || 'Request failed (' + res.status + ')');
+      return data;
+    }
+
+    async function login() {
+      secret = document.getElementById('secretInput').value.trim();
+      if (!secret) return showStatus('loginErr', 'err', 'Please enter your admin password.');
+      try {
+        await api('/admin/api/messages');
+        sessionStorage.setItem(KEY, secret);
+        document.getElementById('loginCard').classList.add('hidden');
+        document.getElementById('appArea').classList.remove('hidden');
+        document.getElementById('logoutBtn').classList.remove('hidden');
+        loadMessages();
+      } catch (e) {
+        showStatus('loginErr', 'err', e.message);
+      }
+    }
+
+    function logout() {
+      sessionStorage.removeItem(KEY);
+      secret = '';
+      location.reload();
+    }
+
+    async function sendMessage() {
+      const title = document.getElementById('titleInput').value.trim();
+      const body = document.getElementById('bodyInput').value.trim();
+      if (!title || !body) return showStatus('sendStatus', 'err', 'Title and message are required.');
+      try {
+        await api('/admin/api/messages', { method: 'POST', body: JSON.stringify({ title, body }) });
+        document.getElementById('titleInput').value = '';
+        document.getElementById('bodyInput').value = '';
+        showStatus('sendStatus', 'ok', 'Sent! It will pop up next time Win opens the app.');
+        loadMessages();
+      } catch (e) {
+        showStatus('sendStatus', 'err', e.message);
+      }
+    }
+
+    async function delMsg(id) {
+      try {
+        await api('/admin/api/messages/' + id, { method: 'DELETE' });
+        loadMessages();
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+    }
+
+    async function loadMessages() {
+      const list = document.getElementById('messagesList');
+      try {
+        const { messages } = await api('/admin/api/messages');
+        if (!messages.length) { list.textContent = 'No messages sent yet.'; return; }
+        list.innerHTML = messages.map((m) => \`
+          <div class="msg-item">
+            <div class="msg-top">
+              <span class="msg-title">\${esc(m.title)}</span>
+              <button class="btn-del" onclick="delMsg('\${m.id}')">Delete</button>
+            </div>
+            <div class="msg-body">\${esc(m.body)}</div>
+            <div class="msg-meta">
+              <span class="\${m.is_read ? 'pill-read' : 'pill-unread'}">\${m.is_read ? 'Read by Win' : 'Pending pop-up'}</span>
+              <span>\${new Date(m.created_at).toLocaleString()}</span>
+            </div>
+          </div>
+        \`).join('');
+      } catch (e) {
+        list.textContent = e.message;
+      }
+    }
+
+    if (secret) {
+      document.getElementById('secretInput').value = secret;
+      login();
+    }
+  </script>
+</body>
+</html>`;
+
+export async function registerAdminRoutes(app: FastifyInstance, config: AppConfig): Promise<void> {
+  // Web Admin Panel UI
+  app.get('/admin', async (_request, reply) => {
+    return reply.code(200).header('Content-Type', 'text/html; charset=utf-8').send(ADMIN_HTML);
+  });
+
+  // List sent messages
+  app.get('/admin/api/messages', async (request, reply) => {
+    if (!verifyAdmin(config, request, reply)) return;
+    const adminClient = createAdminSupabaseClient(config);
+    const { data, error } = await adminClient
+      .from('gift_messages')
+      .select('id, title, body, is_read, read_at, created_at')
+      .order('created_at', { ascending: false })
+      .limit(50);
+
+    if (error) {
+      return reply.code(500).send({ error: 'DatabaseError', message: error.message });
+    }
+    return reply.code(200).send({ messages: data ?? [] });
+  });
+
+  // Send a new pop-up message to Win
+  app.post('/admin/api/messages', async (request, reply) => {
+    if (!verifyAdmin(config, request, reply)) return;
+    const body = createMessageSchema.parse(request.body);
+    const adminClient = createAdminSupabaseClient(config);
+
+    const { data, error } = await adminClient
+      .from('gift_messages')
+      .insert({
+        recipient_user_id: null,
+        title: body.title,
+        body: body.body,
+      })
+      .select('id, title, body, is_read, created_at')
+      .single();
+
+    if (error) {
+      return reply.code(500).send({ error: 'DatabaseError', message: error.message });
+    }
+    return reply.code(201).send({ message: data });
+  });
+
+  // Delete a sent message
+  app.delete('/admin/api/messages/:id', async (request, reply) => {
+    if (!verifyAdmin(config, request, reply)) return;
+    const params = z.object({ id: z.string().uuid() }).parse(request.params);
+    const adminClient = createAdminSupabaseClient(config);
+
+    const { error } = await adminClient.from('gift_messages').delete().eq('id', params.id);
+    if (error) {
+      return reply.code(500).send({ error: 'DatabaseError', message: error.message });
+    }
+    return reply.code(200).send({ deleted: true });
+  });
+}

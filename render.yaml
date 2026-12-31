@@ -29,6 +29,8 @@ services:
         sync: false
       - key: NOTES_ENCRYPTION_KEY
         sync: false
+      - key: ADMIN_SECRET
+        sync: false
       - key: NOTES_ENCRYPTION_KEY_VERSION
         value: v1
       - key: RATE_LIMIT_IP_MAX

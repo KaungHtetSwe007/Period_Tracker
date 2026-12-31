@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   RefreshControl,
@@ -8,14 +8,17 @@ import {
   View,
 } from 'react-native';
 import { AppText } from '../components/AppText';
+import { EmptyState } from '../components/EmptyState';
+import { InsightCard } from '../components/InsightCard';
 import { AnimatedBar, FadeInView, ScalePressable } from '../components/Motion';
+import { SectionHeader } from '../components/SectionHeader';
 import { InsightsSkeleton } from '../components/Skeleton';
 import { interpolate, useI18n } from '../i18n';
-import { trackerApi } from '../services/api';
+import { getTodayLocalIso, trackerApi } from '../services/api';
 import { hapticConfirm, hapticError, hapticSuccess } from '../services/haptics';
 import { useTheme } from '../theme/ThemeContext';
-import { MAX_WEB_WIDTH, RADIUS } from '../theme/tokens';
-import type { Cycle, SymptomInsights } from '../types/api';
+import { getElevation, MAX_WEB_WIDTH, RADIUS } from '../theme/tokens';
+import type { Cycle, DashboardState, SymptomInsights } from '../types/api';
 import { formatShortDate } from '../utils/dates';
 
 interface Props {
@@ -25,9 +28,10 @@ interface Props {
 
 export function InsightsScreen({ refreshSignal, onDataMutated }: Props) {
   const { lang, t } = useI18n();
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const [insights, setInsights] = useState<SymptomInsights | null>(null);
   const [cycles, setCycles] = useState<Cycle[]>([]);
+  const [dashboard, setDashboard] = useState<DashboardState | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
@@ -38,14 +42,15 @@ export function InsightsScreen({ refreshSignal, onDataMutated }: Props) {
       if (isPull) setRefreshing(true);
       else setLoading(true);
       setError(null);
-
       try {
-        const [ins, cycRes] = await Promise.all([
+        const [ins, cyc, dash] = await Promise.all([
           trackerApi.getInsights(12),
           trackerApi.listCycles(),
+          trackerApi.getDashboard(getTodayLocalIso()).catch(() => null),
         ]);
         setInsights(ins);
-        setCycles(cycRes.cycles);
+        setCycles(cyc.cycles);
+        setDashboard(dash);
       } catch (err) {
         setError(err instanceof Error ? err.message : t.common.error);
       } finally {
@@ -63,14 +68,11 @@ export function InsightsScreen({ refreshSignal, onDataMutated }: Props) {
   const handleToggleExclude = async (cycle: Cycle) => {
     hapticConfirm();
     setTogglingId(cycle.id);
-    setError(null);
     try {
       const res = await trackerApi.setCycleExcluded(cycle.id, !cycle.is_excluded);
       setCycles((prev) => prev.map((c) => (c.id === cycle.id ? res.cycle : c)));
-      onDataMutated();
-      const refreshedInsights = await trackerApi.getInsights(12);
-      setInsights(refreshedInsights);
       hapticSuccess();
+      onDataMutated();
     } catch (err) {
       hapticError();
       setError(err instanceof Error ? err.message : t.common.error);
@@ -79,19 +81,24 @@ export function InsightsScreen({ refreshSignal, onDataMutated }: Props) {
     }
   };
 
-  const formatSymptom = (sym: string): string => {
-    const dict = t.symptoms as Record<string, string>;
-    return dict[sym] ?? sym;
-  };
+  // Up to last 8 completed cycles in chronological order for the bar chart
+  const chartCycles = useMemo(() => {
+    return cycles
+      .filter((c): c is Cycle & { cycle_length: number } => c.cycle_length !== null)
+      .slice(0, 8)
+      .reverse();
+  }, [cycles]);
 
-  const formatPhase = (phase: string): string => {
-    const dict = t.phases as Record<string, string>;
-    return dict[phase] ?? phase;
-  };
+  const maxChartLen = useMemo(() => {
+    if (chartCycles.length === 0) return 35;
+    return Math.max(35, ...chartCycles.map((c) => c.cycle_length));
+  }, [chartCycles]);
 
   if (loading && !insights) {
     return <InsightsSkeleton />;
   }
+
+  const confidenceLevel = dashboard?.predictions.confidence_level ?? 'low';
 
   return (
     <ScrollView
@@ -107,250 +114,323 @@ export function InsightsScreen({ refreshSignal, onDataMutated }: Props) {
       }
     >
       <View style={styles.innerColumn}>
-        <FadeInView delay={0} distance={8}>
-          <AppText variant="title">{t.insights.title}</AppText>
+        {/* Header */}
+        <FadeInView delay={0} distance={6} style={styles.headerRow}>
+          <AppText variant="title" style={styles.flex1}>
+            {t.insights.title}
+          </AppText>
+          <View style={[styles.confPill, { backgroundColor: colors.lavenderSoft }]}>
+            <AppText variant="micro" bounded color={colors.lavender}>
+              {t.insights.predictionConfidence}: {t.confidence[confidenceLevel]}
+            </AppText>
+          </View>
         </FadeInView>
 
         {error ? (
-          <View style={[styles.errorCard, { backgroundColor: colors.dangerSoft }]}>
+          <View style={[styles.errorBox, { backgroundColor: colors.dangerSoft }]}>
             <AppText variant="caption" color={colors.danger}>
               {error}
             </AppText>
           </View>
         ) : null}
 
-        {/* Minimalist Unified KPI Strip (no 4-card stack clutter) */}
+        {/* KPI Cards */}
         {insights ? (
-          <FadeInView
-            delay={50}
-            style={[
-              styles.kpiStrip,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
-          >
-            <View style={[styles.kpiCell, { borderRightColor: colors.border }]}>
-              <AppText variant="heading" numeric weight="bold">
-                {insights.summary.avg_cycle_length !== null
-                  ? `${insights.summary.avg_cycle_length}d`
-                  : '--'}
+          <FadeInView delay={40} style={styles.kpiGrid}>
+            <View
+              style={[
+                styles.kpiCard,
+                getElevation('card', isDark),
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <Ionicons name="repeat-outline" size={16} color={colors.primary} />
+              <AppText variant="title" numeric weight="bold">
+                {insights.summary.avg_cycle_length ?? '--'}
+                {insights.summary.avg_cycle_length ? 'd' : ''}
               </AppText>
-              <AppText variant="micro" bounded color={colors.textMuted} numberOfLines={1}>
+              <AppText variant="micro" bounded color={colors.textMuted}>
                 {t.insights.avgCycle}
               </AppText>
             </View>
-            <View style={[styles.kpiCell, { borderRightColor: colors.border }]}>
-              <AppText variant="heading" numeric weight="bold">
-                {insights.summary.avg_period_length !== null
-                  ? `${insights.summary.avg_period_length}d`
-                  : '--'}
+
+            <View
+              style={[
+                styles.kpiCard,
+                getElevation('card', isDark),
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <Ionicons name="water-outline" size={16} color={colors.primary} />
+              <AppText variant="title" numeric weight="bold">
+                {insights.summary.avg_period_length ?? '--'}
+                {insights.summary.avg_period_length ? 'd' : ''}
               </AppText>
-              <AppText variant="micro" bounded color={colors.textMuted} numberOfLines={1}>
+              <AppText variant="micro" bounded color={colors.textMuted}>
                 {t.insights.avgPeriod}
               </AppText>
             </View>
-            <View style={[styles.kpiCell, { borderRightColor: colors.border }]}>
-              <AppText variant="heading" numeric weight="bold">
+
+            <View
+              style={[
+                styles.kpiCard,
+                getElevation('card', isDark),
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <Ionicons name="analytics-outline" size={16} color={colors.fertile} />
+              <AppText variant="title" numeric weight="bold">
                 {insights.summary.cycles_analyzed}
               </AppText>
-              <AppText variant="micro" bounded color={colors.textMuted} numberOfLines={1}>
+              <AppText variant="micro" bounded color={colors.textMuted}>
                 {t.insights.analyzed}
-              </AppText>
-            </View>
-            <View style={styles.kpiCellLast}>
-              <AppText variant="heading" numeric weight="bold">
-                {insights.summary.intermenstrual_bleeding_days}
-              </AppText>
-              <AppText variant="micro" bounded color={colors.textMuted} numberOfLines={1}>
-                {t.insights.intermenstrual}
               </AppText>
             </View>
           </FadeInView>
         ) : null}
 
-        {/* Recurring Symptoms by Phase (100% UI-thread scaleX bars) */}
-        <FadeInView delay={100} style={styles.section}>
-          <AppText variant="subheading" weight="semibold">
-            {t.insights.symptomsByPhase}
-          </AppText>
-          {!insights || insights.symptoms_by_phase.length === 0 ? (
-            <AppText variant="caption" color={colors.textSecondary}>
-              {t.insights.emptyInsights}
-            </AppText>
-          ) : (
-            <View style={styles.listGap}>
-              {insights.symptoms_by_phase.slice(0, 8).map((row, idx) => (
-                <View key={`${row.phase}-${row.symptom}-${idx}`} style={styles.barItem}>
-                  <View style={styles.barHeader}>
-                    <AppText variant="caption" weight="semibold" numberOfLines={1}>
-                      {formatSymptom(row.symptom)}{' '}
-                      <AppText variant="caption" color={colors.textMuted}>
-                        · {formatPhase(row.phase)}
+        {/* Real-Data Cycle Length Visualization */}
+        {chartCycles.length > 0 ? (
+          <FadeInView delay={75} style={styles.section}>
+            <SectionHeader title={t.insights.cycleChartTitle} />
+            <View
+              style={[
+                styles.chartCard,
+                getElevation('card', isDark),
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <View style={styles.chartBarsRow}>
+                {chartCycles.map((c) => {
+                  const pct = Math.max(18, Math.round((c.cycle_length / maxChartLen) * 100));
+                  const barColor = c.is_excluded
+                    ? colors.borderStrong
+                    : c.is_outlier
+                      ? colors.warning
+                      : colors.primary;
+                  return (
+                    <View key={c.id} style={styles.chartCol}>
+                      <AppText variant="micro" numeric bounded color={colors.textSecondary}>
+                        {c.cycle_length}d
                       </AppText>
-                    </AppText>
-                    <AppText variant="micro" bounded color={colors.textSecondary}>
-                      {interpolate(t.insights.pctOfCycles, { pct: row.pct_of_cycles })}
-                    </AppText>
+                      <View style={[styles.barTrack, { backgroundColor: colors.surfaceMuted }]}>
+                        <View
+                          style={[
+                            styles.barFill,
+                            { height: `${pct}%`, backgroundColor: barColor },
+                          ]}
+                        />
+                      </View>
+                      <AppText variant="micro" bounded color={colors.textMuted} numberOfLines={1}>
+                        {formatShortDate(c.start_date, lang)}
+                      </AppText>
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+          </FadeInView>
+        ) : null}
+
+        {/* Symptom Trends by Phase */}
+        <FadeInView delay={110} style={styles.section}>
+          <SectionHeader title={t.insights.symptomsByPhase} />
+          {!insights || insights.symptoms_by_phase.length === 0 ? (
+            <EmptyState
+              icon="pulse-outline"
+              title={t.insights.symptomsByPhase}
+              body={t.insights.emptyInsights}
+            />
+          ) : (
+            <View
+              style={[
+                styles.groupedCard,
+                getElevation('card', isDark),
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              {insights.symptoms_by_phase.slice(0, 8).map((row, idx) => {
+                const symLabel =
+                  t.symptoms[row.symptom as keyof typeof t.symptoms] ?? row.symptom;
+                const phaseLabel =
+                  t.phases[row.phase as keyof typeof t.phases] ?? row.phase;
+                return (
+                  <View
+                    key={`${row.phase}-${row.symptom}-${idx}`}
+                    style={[
+                      styles.barRow,
+                      idx > 0 && {
+                        borderTopWidth: StyleSheet.hairlineWidth,
+                        borderTopColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <View style={styles.barHeader}>
+                      <AppText variant="body" weight="semibold">
+                        {symLabel}{' '}
+                        <AppText variant="caption" color={colors.textMuted}>
+                          ({phaseLabel})
+                        </AppText>
+                      </AppText>
+                      <AppText variant="caption" numeric weight="semibold" color={colors.primary}>
+                        {interpolate(t.insights.pctOfCycles, { pct: row.pct_of_cycles })}
+                      </AppText>
+                    </View>
+                    <AnimatedBar
+                      percentage={row.pct_of_cycles}
+                      color={colors.primary}
+                      trackColor={colors.surfaceMuted}
+                      delay={idx * 45}
+                    />
                   </View>
-                  <AnimatedBar
-                    percentage={Number(row.pct_of_cycles)}
-                    color={colors.primary}
-                    trackColor={colors.surfaceMuted}
-                    delay={idx * 60}
-                  />
-                </View>
-              ))}
+                );
+              })}
             </View>
           )}
         </FadeInView>
 
         {/* Top Symptoms by Cycle Day */}
         {insights && insights.symptoms_by_cycle_day.length > 0 ? (
-          <>
-            <View style={[styles.divider, { backgroundColor: colors.border }]} />
-            <FadeInView delay={150} style={styles.section}>
-              <AppText variant="subheading" weight="semibold">
-                {t.insights.symptomsByDay}
-              </AppText>
-              <View
-                style={[
-                  styles.groupedSurface,
-                  { backgroundColor: colors.surface, borderColor: colors.border },
-                ]}
-              >
-                {insights.symptoms_by_cycle_day.slice(0, 8).map((row, idx) => (
+          <FadeInView delay={140} style={styles.section}>
+            <SectionHeader title={t.insights.symptomsByDay} />
+            <View style={styles.dayGrid}>
+              {insights.symptoms_by_cycle_day.slice(0, 6).map((row, idx) => {
+                const symLabel =
+                  t.symptoms[row.symptom as keyof typeof t.symptoms] ?? row.symptom;
+                return (
                   <View
                     key={`${row.cycle_day}-${row.symptom}-${idx}`}
                     style={[
-                      styles.daySymptomRow,
-                      idx > 0 && {
-                        borderTopWidth: StyleSheet.hairlineWidth,
-                        borderTopColor: colors.border,
-                      },
+                      styles.dayTile,
+                      { backgroundColor: colors.surface, borderColor: colors.border },
                     ]}
                   >
-                    <View style={[styles.dayBadge, { backgroundColor: colors.primarySoft }]}>
-                      <AppText variant="micro" bounded color={colors.primaryDark}>
-                        {interpolate(t.insights.dayLabel, { day: row.cycle_day })}
-                      </AppText>
-                    </View>
-                    <AppText variant="body" weight="medium" style={styles.flex1} numberOfLines={1}>
-                      {formatSymptom(row.symptom)}
+                    <AppText variant="micro" bounded color={colors.lavender}>
+                      {interpolate(t.insights.dayLabel, { day: row.cycle_day })}
                     </AppText>
-                    <AppText variant="micro" bounded color={colors.textSecondary}>
+                    <AppText variant="caption" weight="bold">
+                      {symLabel}
+                    </AppText>
+                    <AppText variant="micro" numeric color={colors.textMuted}>
                       {interpolate(t.insights.pctOfCycles, { pct: row.pct_of_cycles })}
                     </AppText>
-                  </View>
-                ))}
-              </View>
-            </FadeInView>
-          </>
-        ) : null}
-
-        <View style={[styles.divider, { backgroundColor: colors.border }]} />
-
-        {/* Inset-Grouped Cycle History */}
-        <FadeInView delay={190} style={styles.section}>
-          <AppText variant="subheading" weight="semibold">
-            {t.insights.cycleHistory}
-          </AppText>
-          {cycles.length === 0 ? (
-            <AppText variant="caption" color={colors.textSecondary}>
-              {t.insights.emptyCycles}
-            </AppText>
-          ) : (
-            <View
-              style={[
-                styles.groupedSurface,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}
-            >
-              {cycles.map((cycle, idx) => {
-                const busy = togglingId === cycle.id;
-                return (
-                  <View
-                    key={cycle.id}
-                    style={[
-                      styles.cycleRow,
-                      idx > 0 && {
-                        borderTopWidth: StyleSheet.hairlineWidth,
-                        borderTopColor: colors.border,
-                      },
-                    ]}
-                  >
-                    <View style={styles.cycleInfo}>
-                      <View style={styles.cycleTitleLine}>
-                        <AppText variant="subheading" weight="bold">
-                          {formatShortDate(cycle.start_date, lang)}
-                        </AppText>
-                        {cycle.is_outlier ? (
-                          <View style={[styles.pillBadge, { backgroundColor: colors.warningSoft }]}>
-                            <AppText variant="micro" bounded color={colors.warning}>
-                              {t.insights.outlierBadge}
-                            </AppText>
-                          </View>
-                        ) : null}
-                        {cycle.is_excluded ? (
-                          <View style={[styles.pillBadge, { backgroundColor: colors.pausedSoft }]}>
-                            <AppText variant="micro" bounded color={colors.paused}>
-                              {t.insights.excludedBadge}
-                            </AppText>
-                          </View>
-                        ) : null}
-                      </View>
-
-                      <AppText variant="caption" color={colors.textSecondary}>
-                        {cycle.cycle_length !== null
-                          ? `${cycle.cycle_length} ${t.dashboard.daysUnit}`
-                          : t.insights.inProgress}{' '}
-                        · {t.calendar.legendFlow}: {cycle.period_length} {t.dashboard.daysUnit}
-                      </AppText>
-
-                      {cycle.detected_ovulation_date ? (
-                        <View style={styles.ovuRow}>
-                          <Ionicons name="sparkles-outline" size={12} color={colors.ovulatory} />
-                          <AppText variant="micro" bounded color={colors.ovulatory}>
-                            {interpolate(t.insights.ovulationDetected, {
-                              date: formatShortDate(cycle.detected_ovulation_date, lang),
-                            })}
-                          </AppText>
-                        </View>
-                      ) : null}
-                    </View>
-
-                    <ScalePressable
-                      hitSlop={6}
-                      style={[
-                        styles.excludeBtn,
-                        {
-                          borderColor: cycle.is_excluded ? colors.primaryBorder : colors.border,
-                          backgroundColor: cycle.is_excluded
-                            ? colors.primarySoft
-                            : colors.surfaceSubtle,
-                        },
-                      ]}
-                      onPress={() => void handleToggleExclude(cycle)}
-                      disabled={busy}
-                      accessibilityLabel={
-                        cycle.is_excluded ? t.insights.includeBtn : t.insights.excludeBtn
-                      }
-                    >
-                      {busy ? (
-                        <ActivityIndicator size="small" color={colors.primary} />
-                      ) : (
-                        <AppText
-                          variant="micro"
-                          bounded
-                          color={cycle.is_excluded ? colors.primaryDark : colors.textSecondary}
-                        >
-                          {cycle.is_excluded ? t.insights.includeBtn : t.insights.excludeBtn}
-                        </AppText>
-                      )}
-                    </ScalePressable>
                   </View>
                 );
               })}
             </View>
+          </FadeInView>
+        ) : null}
+
+        {/* Cycle History with Exclude Toggle */}
+        <FadeInView delay={170} style={styles.section}>
+          <SectionHeader title={t.insights.cycleHistory} />
+          {cycles.length === 0 ? (
+            <EmptyState
+              icon="calendar-outline"
+              title={t.insights.cycleHistory}
+              body={t.insights.emptyCycles}
+            />
+          ) : (
+            <View
+              style={[
+                styles.groupedCard,
+                getElevation('card', isDark),
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              {cycles.map((cycle, idx) => (
+                <View
+                  key={cycle.id}
+                  style={[
+                    styles.cycleRow,
+                    idx > 0 && {
+                      borderTopWidth: StyleSheet.hairlineWidth,
+                      borderTopColor: colors.border,
+                    },
+                  ]}
+                >
+                  <View style={styles.flex1}>
+                    <View style={styles.cycleMetaRow}>
+                      <AppText variant="body" weight="bold">
+                        {formatShortDate(cycle.start_date, lang)}
+                      </AppText>
+                      {cycle.is_outlier ? (
+                        <View style={[styles.badge, { backgroundColor: colors.warningSoft }]}>
+                          <AppText variant="micro" bounded color={colors.warning}>
+                            {t.insights.outlierBadge}
+                          </AppText>
+                        </View>
+                      ) : null}
+                      {cycle.is_excluded ? (
+                        <View style={[styles.badge, { backgroundColor: colors.surfaceMuted }]}>
+                          <AppText variant="micro" bounded color={colors.textMuted}>
+                            {t.insights.excludedBadge}
+                          </AppText>
+                        </View>
+                      ) : null}
+                    </View>
+                    <AppText variant="caption" color={colors.textSecondary}>
+                      {cycle.cycle_length !== null
+                        ? `${cycle.cycle_length} ${t.dashboard.daysUnit} · ${t.calendar.legendFlow} ${cycle.period_length}d`
+                        : `${t.insights.inProgress} · ${t.calendar.legendFlow} ${cycle.period_length}d`}
+                    </AppText>
+                    {cycle.detected_ovulation_date ? (
+                      <AppText variant="micro" color={colors.fertile}>
+                        {interpolate(t.insights.ovulationDetected, {
+                          date: formatShortDate(cycle.detected_ovulation_date, lang),
+                        })}
+                      </AppText>
+                    ) : null}
+                  </View>
+
+                  <ScalePressable
+                    onPress={() => void handleToggleExclude(cycle)}
+                    disabled={togglingId === cycle.id}
+                    style={[
+                      styles.toggleBtn,
+                      {
+                        borderColor: cycle.is_excluded ? colors.primary : colors.border,
+                        backgroundColor: cycle.is_excluded ? colors.primarySoft : colors.surfaceMuted,
+                      },
+                    ]}
+                    accessibilityLabel={
+                      cycle.is_excluded ? t.insights.includeBtn : t.insights.excludeBtn
+                    }
+                  >
+                    {togglingId === cycle.id ? (
+                      <ActivityIndicator size="small" color={colors.primary} />
+                    ) : (
+                      <AppText
+                        variant="micro"
+                        bounded
+                        color={cycle.is_excluded ? colors.primaryDark : colors.textSecondary}
+                      >
+                        {cycle.is_excluded ? t.insights.includeBtn : t.insights.excludeBtn}
+                      </AppText>
+                    )}
+                  </ScalePressable>
+                </View>
+              ))}
+            </View>
           )}
+        </FadeInView>
+
+        {/* Educational Insight Cards (clearly labeled as estimates, non-diagnostic) */}
+        <FadeInView delay={200} style={styles.section}>
+          <SectionHeader title={t.insights.learnTitle} />
+          <InsightCard
+            tone="lavender"
+            icon="book-outline"
+            title={t.insights.learnFollicularTitle}
+            body={t.insights.learnFollicularBody}
+          />
+          <InsightCard
+            tone="teal"
+            icon="shield-checkmark-outline"
+            title={t.insights.learnFertileTitle}
+            body={t.insights.learnFertileBody}
+            badge={t.insights.estimateBadge}
+          />
         </FadeInView>
       </View>
     </ScrollView>
@@ -359,77 +439,46 @@ export function InsightsScreen({ refreshSignal, onDataMutated }: Props) {
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  content: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 116 },
-  innerColumn: {
-    width: '100%',
-    maxWidth: MAX_WEB_WIDTH,
-    alignSelf: 'center',
-    gap: 18,
-  },
+  content: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 118 },
+  innerColumn: { width: '100%', maxWidth: MAX_WEB_WIDTH, alignSelf: 'center', gap: 16 },
   flex1: { flex: 1 },
-  errorCard: { borderRadius: RADIUS.md, padding: 12 },
-  kpiStrip: {
-    flexDirection: 'row',
-    borderRadius: RADIUS.md,
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  confPill: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: RADIUS.pill },
+  errorBox: { borderRadius: RADIUS.md, padding: 12 },
+  kpiGrid: { flexDirection: 'row', gap: 10 },
+  kpiCard: {
+    flex: 1,
+    borderRadius: RADIUS.lg,
     borderWidth: 1,
     paddingVertical: 14,
-  },
-  kpiCell: {
-    flex: 1,
+    paddingHorizontal: 10,
     alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 4,
-    borderRightWidth: StyleSheet.hairlineWidth,
+    gap: 4,
   },
-  kpiCellLast: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 4,
-  },
-  section: { gap: 12 },
-  listGap: { gap: 12 },
-  divider: { height: StyleSheet.hairlineWidth, width: '100%' },
-  barItem: { gap: 7 },
-  barHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  groupedSurface: {
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
+  section: { gap: 10 },
+  chartCard: { borderRadius: RADIUS.lg, borderWidth: 1, padding: 16 },
+  chartBarsRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, height: 148 },
+  chartCol: { flex: 1, alignItems: 'center', gap: 6, height: '100%', justifyContent: 'flex-end' },
+  barTrack: {
+    width: '72%',
+    maxWidth: 28,
+    height: 96,
+    borderRadius: RADIUS.pill,
     overflow: 'hidden',
+    justifyContent: 'flex-end',
   },
-  daySymptomRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 14,
-    minHeight: 46,
-    paddingVertical: 10,
-  },
-  dayBadge: {
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: RADIUS.pill,
-  },
-  cycleRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-    gap: 10,
-  },
-  cycleInfo: { flex: 1, gap: 3 },
-  cycleTitleLine: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
-  pillBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: RADIUS.pill,
-  },
-  ovuRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  excludeBtn: {
-    minHeight: 36,
+  barFill: { width: '100%', borderRadius: RADIUS.pill },
+  groupedCard: { borderRadius: RADIUS.lg, borderWidth: 1, overflow: 'hidden' },
+  barRow: { padding: 14, gap: 8 },
+  barHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  dayGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  dayTile: { width: '48%', borderRadius: RADIUS.md, borderWidth: 1, padding: 12, gap: 3 },
+  cycleRow: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 10 },
+  cycleMetaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
+  badge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: RADIUS.pill },
+  toggleBtn: {
+    minHeight: 38,
     paddingHorizontal: 12,
-    paddingVertical: 7,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
     justifyContent: 'center',

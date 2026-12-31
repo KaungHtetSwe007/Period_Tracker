@@ -31,6 +31,7 @@ export interface ProfileRow {
   display_name?: string | null;
   birth_year?: number | null;
   avatar_color?: AvatarColor;
+  avatar_url?: string | null;
   timezone: string;
   mode: LifeStageMode;
   baseline_cycle_len: number;
@@ -161,6 +162,16 @@ export interface PushTokenRow {
   last_notified_for_date: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface GiftMessageRow {
+  id: string;
+  recipient_user_id: string | null;
+  title: string;
+  body: string;
+  is_read: boolean;
+  read_at: string | null;
+  created_at: string;
 }
 
 export interface DueReminderRow {

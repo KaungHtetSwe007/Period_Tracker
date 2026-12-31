@@ -13,6 +13,7 @@ import {
   createSupabaseAuthResolver,
   type AuthResolver,
 } from './middleware/auth.js';
+import { registerAdminRoutes } from './routes/admin.js';
 import { registerV1Routes } from './routes/v1.js';
 
 export interface BuildAppOptions {
@@ -188,7 +189,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
     });
 
+  await registerAdminRoutes(app, config);
+
   await registerV1Routes(app, {
+    config,
     authPreHandler,
     hardDeleteAccount,
     userRateLimit: options.disableRateLimit

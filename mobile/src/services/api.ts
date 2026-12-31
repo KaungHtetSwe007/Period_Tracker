@@ -5,6 +5,7 @@ import type {
   DailyLog,
   DashboardState,
   FlowLevel,
+  GiftMessage,
   LhResult,
   LifeStageMode,
   Prediction,
@@ -252,5 +253,63 @@ export const trackerApi = {
       method: 'DELETE',
       body: { confirm: 'DELETE_MY_ACCOUNT' },
     });
+  },
+
+  listUnreadMessages(): Promise<{ messages: GiftMessage[] }> {
+    return apiRequest('/v1/messages/unread');
+  },
+
+  markMessageRead(id: string): Promise<{ read: boolean }> {
+    return apiRequest(`/v1/messages/${encodeURIComponent(id)}/read`, {
+      method: 'POST',
+    });
+  },
+
+  async uploadAvatar(
+    localUri: string,
+    mimeType = 'image/jpeg',
+    base64Data?: string | null,
+  ): Promise<string> {
+    const { data: userRes } = await supabase.auth.getUser();
+    const userId = userRes.user?.id;
+    if (!userId) {
+      throw new ApiClientError('Not authenticated. Please sign in again.', 401);
+    }
+
+    const ext = mimeType.includes('png') ? 'png' : mimeType.includes('webp') ? 'webp' : 'jpg';
+    const path = `${userId}/avatar.${ext}`;
+
+    let body: Blob | Uint8Array;
+    if (base64Data && base64Data.length > 0) {
+      // Pure RFC 4648 base64 -> Uint8Array (avoids RN FormData & fetch().arrayBuffer() bugs)
+      const cleaned = base64Data.replace(/[^A-Za-z0-9+/=]/g, '');
+      const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+      const pad = cleaned.endsWith('==') ? 2 : cleaned.endsWith('=') ? 1 : 0;
+      const out = new Uint8Array((cleaned.length * 3) / 4 - pad);
+      let p = 0;
+      for (let i = 0; i < cleaned.length; i += 4) {
+        const a = chars.indexOf(cleaned[i] ?? 'A');
+        const b = chars.indexOf(cleaned[i + 1] ?? 'A');
+        const c = chars.indexOf(cleaned[i + 2] ?? 'A');
+        const d = chars.indexOf(cleaned[i + 3] ?? 'A');
+        const n = (a << 18) | (b << 12) | ((c & 63) << 6) | (d & 63);
+        out[p++] = (n >> 16) & 255;
+        if (p < out.length) out[p++] = (n >> 8) & 255;
+        if (p < out.length) out[p++] = n & 255;
+      }
+      body = out;
+    } else {
+      const response = await fetch(localUri);
+      body = await response.blob();
+    }
+
+    const { error } = await supabase.storage.from('avatars').upload(path, body, {
+      contentType: mimeType,
+      upsert: true,
+    });
+    if (error) throw new ApiClientError(error.message, 500);
+
+    const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(path);
+    return `${urlData.publicUrl}?v=${Date.now()}`;
   },
 };

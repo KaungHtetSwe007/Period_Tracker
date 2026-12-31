@@ -42,10 +42,16 @@ export interface ColorTokens {
   skeleton: string;
   scrim: string;
   shadowColor: string;
+
+  fertile: string;
+  fertileSoft: string;
+  ovulation: string;
+  lavender: string;
+  lavenderSoft: string;
 }
 
 export const LIGHT_COLORS: ColorTokens = {
-  bg: '#FAF9F7',
+  bg: '#FBF7F3',
   surface: '#FFFFFF',
   surfaceMuted: '#F3EFEA',
   surfaceSubtle: '#F8F5F1',
@@ -85,6 +91,12 @@ export const LIGHT_COLORS: ColorTokens = {
   skeleton: '#EAE4DD',
   scrim: 'rgba(24, 21, 22, 0.48)',
   shadowColor: '#1E1418',
+
+  fertile: '#1F7A70',
+  fertileSoft: '#E4F3F0',
+  ovulation: '#14635B',
+  lavender: '#7C6FB0',
+  lavenderSoft: '#F1EEF8',
 };
 
 export const DARK_COLORS: ColorTokens = {
@@ -128,6 +140,12 @@ export const DARK_COLORS: ColorTokens = {
   skeleton: '#2A2528',
   scrim: 'rgba(0, 0, 0, 0.68)',
   shadowColor: '#000000',
+
+  fertile: '#49B4A7',
+  fertileSoft: '#162F2C',
+  ovulation: '#7DD6CA',
+  lavender: '#A89BE0',
+  lavenderSoft: '#252138',
 };
 
 export const COLORS = LIGHT_COLORS;
@@ -167,7 +185,16 @@ export const RADIUS = {
 
 export const MAX_WEB_WIDTH = 640;
 
-export function getElevation(level: 'subtle' | 'dock', isDark: boolean) {
+export function getElevation(level: 'subtle' | 'card' | 'dock', isDark: boolean) {
+  if (level === 'card') {
+    return {
+      shadowColor: isDark ? DARK_COLORS.shadowColor : LIGHT_COLORS.shadowColor,
+      shadowOffset: { width: 0, height: 6 },
+      shadowOpacity: isDark ? 0.28 : 0.06,
+      shadowRadius: 16,
+      elevation: 3,
+    };
+  }
   if (isDark) {
     return {
       shadowColor: DARK_COLORS.shadowColor,

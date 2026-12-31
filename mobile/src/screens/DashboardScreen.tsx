@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   RefreshControl,
@@ -8,11 +8,18 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { AppHeader } from '../components/AppHeader';
 import { AppText } from '../components/AppText';
-import { CycleRing } from '../components/CycleRing';
+import { CycleStatusCard } from '../components/CycleStatusCard';
+import { DayLogSheet } from '../components/DayLogSheet';
+import { InsightCard } from '../components/InsightCard';
 import { LanguageToggle } from '../components/LanguageToggle';
 import { FadeInView, ScalePressable } from '../components/Motion';
+import { PrimaryActionButton } from '../components/PrimaryActionButton';
+import { SectionHeader } from '../components/SectionHeader';
 import { DashboardSkeleton } from '../components/Skeleton';
+import { SymptomChip } from '../components/SymptomChip';
+import { WeekCalendarStrip, type WeekDay } from '../components/WeekCalendarStrip';
 import {
   getDailyCareNote,
   getPersonalizedGreeting,
@@ -22,8 +29,8 @@ import { useI18n } from '../i18n';
 import { getTodayLocalIso, trackerApi } from '../services/api';
 import { hapticConfirm, hapticError, hapticSelection, hapticSuccess } from '../services/haptics';
 import { useTheme } from '../theme/ThemeContext';
-import { MAX_WEB_WIDTH, RADIUS } from '../theme/tokens';
-import type { DashboardState, FlowLevel, Profile } from '../types/api';
+import { getElevation, MAX_WEB_WIDTH, RADIUS } from '../theme/tokens';
+import type { DailyLog, DashboardState, FlowLevel, Profile } from '../types/api';
 import {
   addCalendarDays,
   formatDateRange,
@@ -32,6 +39,7 @@ import {
 } from '../utils/dates';
 
 const QUICK_FLOWS: FlowLevel[] = ['none', 'spotting', 'light', 'medium', 'heavy'];
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 interface Props {
   refreshSignal: number;
@@ -47,14 +55,15 @@ export function DashboardScreen({
   onOpenProfile,
 }: Props) {
   const { lang, t } = useI18n();
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const [dashboard, setDashboard] = useState<DashboardState | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [todayFlow, setTodayFlow] = useState<FlowLevel>('none');
+  const [recentLogs, setRecentLogs] = useState<Record<string, DailyLog>>({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [savingFlow, setSavingFlow] = useState<FlowLevel | null>(null);
   const [quickSetupBusy, setQuickSetupBusy] = useState<number | null>(null);
+  const [sheetDate, setSheetDate] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -66,13 +75,18 @@ export function DashboardScreen({
 
       try {
         const today = getTodayLocalIso();
+        // Fetch 10-day window (past 6 days for recent symptoms + next 3 days for week strip)
+        const windowStart = addCalendarDays(today, -6);
+        const windowEnd = addCalendarDays(today, 3);
         const [dash, logsRes, profRes] = await Promise.all([
           trackerApi.getDashboard(today),
-          trackerApi.listLogs(today, today),
+          trackerApi.listLogs(windowStart, windowEnd),
           trackerApi.getProfile().catch(() => null),
         ]);
         setDashboard(dash);
-        setTodayFlow(logsRes.logs[0]?.flow_level ?? 'none');
+        const map: Record<string, DailyLog> = {};
+        for (const l of logsRes.logs) map[l.log_date] = l;
+        setRecentLogs(map);
         if (profRes) setProfile(profRes.profile);
       } catch (err) {
         setError(err instanceof Error ? err.message : t.common.error);
@@ -88,25 +102,26 @@ export function DashboardScreen({
     void loadDashboard(false);
   }, [loadDashboard, refreshSignal]);
 
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 2600);
+  };
+
   const handleQuickFlow = async (flow: FlowLevel) => {
     hapticSelection();
     setSavingFlow(flow);
-    setToast(null);
     setError(null);
     try {
       const today = getTodayLocalIso();
-      // Single round-trip PATCH preserves existing symptoms, mood, BBT, LH, and encrypted notes
       const res = await trackerApi.patchLog(today, {
         flow_level: flow,
         reference_date: today,
       });
-
-      setTodayFlow(flow);
+      setRecentLogs((prev) => ({ ...prev, [today]: res.log }));
       setDashboard(res.dashboard);
       hapticSuccess();
-      setToast(t.dashboard.quickLogSaved);
+      showToast(t.dashboard.quickLogSaved);
       onDataMutated();
-      setTimeout(() => setToast(null), 2600);
     } catch (err) {
       hapticError();
       setError(err instanceof Error ? err.message : t.common.error);
@@ -115,10 +130,6 @@ export function DashboardScreen({
     }
   };
 
-  /**
-   * 1-Tap Quick Setup for brand-new users: logs a baseline period starting `daysAgo`
-   * so the Cycle Ring and forecasts immediately come alive.
-   */
   const handleQuickStartPeriod = async (daysAgo: number) => {
     hapticConfirm();
     setQuickSetupBusy(daysAgo);
@@ -143,14 +154,13 @@ export function DashboardScreen({
           reference_date: today,
         });
         latestDash = res.dashboard;
-        if (d === today) setTodayFlow(level);
       }
 
       if (latestDash) setDashboard(latestDash);
       hapticSuccess();
-      setToast(t.dashboard.quickLogSaved);
+      showToast(t.dashboard.quickLogSaved);
       onDataMutated();
-      setTimeout(() => setToast(null), 2600);
+      void loadDashboard(true);
     } catch (err) {
       hapticError();
       setError(err instanceof Error ? err.message : t.common.error);
@@ -159,282 +169,243 @@ export function DashboardScreen({
     }
   };
 
+  const todayIso = dashboard?.date ?? getTodayLocalIso();
+  const todayFlow: FlowLevel = recentLogs[todayIso]?.flow_level ?? 'none';
+  const isMenstrualToday =
+    todayFlow === 'light' || todayFlow === 'medium' || todayFlow === 'heavy';
+
+  const weekDays = useMemo<WeekDay[]>(() => {
+    const pred = dashboard?.predictions;
+    return [-3, -2, -1, 0, 1, 2, 3].map((offset) => {
+      const iso = addCalendarDays(todayIso, offset);
+      const [y, m, d] = iso.split('-').map(Number);
+      const dt = new Date(y ?? 2026, (m ?? 1) - 1, d ?? 1);
+      const dow = dt.getDay();
+      const log = recentLogs[iso];
+      const hasFlow =
+        log?.flow_level === 'light' ||
+        log?.flow_level === 'medium' ||
+        log?.flow_level === 'heavy';
+      const isPredicted = Boolean(
+        pred &&
+          !pred.is_paused &&
+          pred.next_period_start &&
+          pred.next_period_end &&
+          iso >= pred.next_period_start &&
+          iso <= pred.next_period_end,
+      );
+      const isFertile = Boolean(
+        pred &&
+          !pred.is_paused &&
+          pred.fertile_start &&
+          pred.fertile_end &&
+          iso >= pred.fertile_start &&
+          iso <= pred.fertile_end,
+      );
+      const isOvulation = Boolean(pred && !pred.is_paused && pred.ovulation_date === iso);
+
+      return {
+        iso,
+        dayNum: d ?? 1,
+        label: DAY_NAMES[dow] ?? '',
+        isToday: offset === 0,
+        hasFlow,
+        isPredicted,
+        isFertile,
+        isOvulation,
+      };
+    });
+  }, [todayIso, recentLogs, dashboard, lang]);
+
+  // Aggregate unique symptoms from real past 7-day logs
+  const recentSymptomSummary = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (let offset = -6; offset <= 0; offset++) {
+      const iso = addCalendarDays(todayIso, offset);
+      const log = recentLogs[iso];
+      if (!log) continue;
+      for (const s of log.symptoms ?? []) {
+        counts.set(s, (counts.get(s) ?? 0) + 1);
+      }
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
+  }, [recentLogs, todayIso]);
+
   if (loading && !dashboard) {
     return <DashboardSkeleton />;
   }
 
-  const todayIso = dashboard?.date ?? getTodayLocalIso();
   const displayName = profile?.display_name?.trim() || GIFT_RECIPIENT_NAME;
-  const isMenstrualToday =
-    todayFlow === 'light' || todayFlow === 'medium' || todayFlow === 'heavy';
   const showQuickSetup = dashboard?.current_phase === 'uninitialized';
-  const careNoteIcon: keyof typeof Ionicons.glyphMap =
-    dashboard?.current_phase === 'menstrual' || dashboard?.current_phase === 'luteal'
-      ? 'heart-outline'
-      : 'leaf-outline';
-  const careNoteIconColor =
-    dashboard?.current_phase === 'menstrual' || dashboard?.current_phase === 'luteal'
-      ? colors.primary
-      : colors.ovulatory;
 
   return (
-    <ScrollView
-      style={[styles.scroll, { backgroundColor: colors.bg }]}
-      contentContainerStyle={styles.content}
-      showsVerticalScrollIndicator={false}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={() => void loadDashboard(true)}
-          tintColor={colors.primary}
-        />
-      }
-    >
-      <View style={styles.innerColumn}>
-        {/* Personal Header */}
-        <FadeInView delay={0} distance={8} style={styles.header}>
-          <TouchableOpacity
-            onPress={onOpenProfile}
-            activeOpacity={0.75}
-            style={styles.headerIdentity}
-            accessibilityRole="button"
-            accessibilityLabel={t.tabs.profile}
-          >
-            <View style={[styles.miniAvatar, { backgroundColor: colors.primarySoft }]}>
-              <AppText variant="caption" weight="bold" bounded color={colors.primary}>
-                {displayName.charAt(0).toUpperCase()}
-              </AppText>
-            </View>
-            <View style={styles.flex1}>
-              <AppText variant="heading" weight="bold" numberOfLines={1}>
-                {getPersonalizedGreeting(lang, profile?.display_name)}
-              </AppText>
-              <AppText variant="caption" color={colors.textMuted}>
-                {formatFullDate(todayIso, lang)}
-              </AppText>
-            </View>
-          </TouchableOpacity>
-          <LanguageToggle />
-        </FadeInView>
-
-        {error ? (
-          <FadeInView
-            duration={220}
-            style={[styles.errorCard, { backgroundColor: colors.dangerSoft }]}
-          >
-            <AppText variant="caption" color={colors.danger} style={styles.flex1}>
-              {error}
-            </AppText>
-            <ScalePressable
-              onPress={() => void loadDashboard(false)}
-              style={[styles.retryBtn, { backgroundColor: colors.danger }]}
-            >
-              <AppText variant="micro" bounded color={colors.onPrimary}>
-                {t.common.retry}
-              </AppText>
-            </ScalePressable>
+    <>
+      <ScrollView
+        style={[styles.scroll, { backgroundColor: colors.bg }]}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void loadDashboard(true)}
+            tintColor={colors.primary}
+          />
+        }
+      >
+        <View style={styles.innerColumn}>
+          {/* 1. Header with greeting, date, and profile shortcut */}
+          <FadeInView delay={0} distance={6}>
+            <AppHeader
+              title={getPersonalizedGreeting(lang, profile?.display_name)}
+              subtitle={formatFullDate(todayIso, lang)}
+              avatarUrl={profile?.avatar_url}
+              initial={displayName.charAt(0).toUpperCase()}
+              onPressAvatar={onOpenProfile}
+              avatarLabel={t.tabs.profile}
+              right={<LanguageToggle />}
+            />
           </FadeInView>
-        ) : null}
 
-        {dashboard ? (
-          <>
-            {/* Hero Cycle Ring */}
-            <FadeInView delay={40} style={styles.heroStage}>
-              <CycleRing dashboard={dashboard} />
+          {/* 2. Horizontal week calendar strip */}
+          <FadeInView delay={25} distance={6}>
+            <WeekCalendarStrip
+              days={weekDays}
+              onSelect={(iso) => {
+                hapticSelection();
+                setSheetDate(iso);
+              }}
+            />
+          </FadeInView>
 
-              {dashboard.in_fertile_window && !dashboard.predictions.is_paused ? (
-                <View style={[styles.fertileBanner, { backgroundColor: colors.ovulatorySoft }]}>
-                  <Ionicons name="sparkles-outline" size={14} color={colors.ovulatory} />
-                  <AppText variant="caption" weight="semibold" bounded color={colors.ovulatory}>
-                    {t.dashboard.inFertileNow}
-                  </AppText>
-                </View>
-              ) : null}
-
-              {/* Clear Primary Action CTA right under the Cycle Ring */}
-              {!showQuickSetup ? (
-                <View style={styles.heroCtaWrap}>
-                  <ScalePressable
-                    onPress={() =>
-                      isMenstrualToday
-                        ? onOpenCalendarForToday()
-                        : void handleQuickFlow('medium')
-                    }
-                    disabled={savingFlow !== null}
-                    style={[
-                      styles.heroCtaBtn,
-                      {
-                        backgroundColor: isMenstrualToday ? colors.surface : colors.primary,
-                        borderColor: isMenstrualToday ? colors.border : colors.primary,
-                      },
-                    ]}
-                    accessibilityLabel={
-                      isMenstrualToday ? t.dashboard.primaryCtaEdit : t.dashboard.primaryCtaStart
-                    }
-                  >
-                    <Ionicons
-                      name={isMenstrualToday ? 'create-outline' : 'water-outline'}
-                      size={17}
-                      color={isMenstrualToday ? colors.text : colors.onPrimary}
-                    />
-                    <AppText
-                      variant="subheading"
-                      weight="semibold"
-                      bounded
-                      color={isMenstrualToday ? colors.text : colors.onPrimary}
-                    >
-                      {isMenstrualToday
-                        ? t.dashboard.primaryCtaEdit
-                        : t.dashboard.primaryCtaStart}
-                    </AppText>
-                  </ScalePressable>
-                </View>
-              ) : null}
-            </FadeInView>
-
-            {/* First-Run Friendly Quick Setup (when 0 periods logged) */}
-            {showQuickSetup ? (
-              <FadeInView
-                delay={90}
-                style={[
-                  styles.setupBox,
-                  { backgroundColor: colors.surface, borderColor: colors.primaryBorder },
-                ]}
-              >
-                <AppText variant="subheading" weight="bold">
-                  {t.dashboard.quickSetupTitle}
-                </AppText>
-                <AppText variant="caption" color={colors.textSecondary}>
-                  {t.dashboard.quickSetupBody}
-                </AppText>
-
-                <View style={styles.setupChipGrid}>
-                  {[
-                    { daysAgo: 0, label: t.dashboard.quickSetupToday },
-                    { daysAgo: 1, label: t.dashboard.quickSetupYesterday },
-                    { daysAgo: 7, label: t.dashboard.quickSetupWeekAgo },
-                    { daysAgo: 14, label: t.dashboard.quickSetupTwoWeeksAgo },
-                  ].map((opt) => (
-                    <ScalePressable
-                      key={opt.daysAgo}
-                      onPress={() => void handleQuickStartPeriod(opt.daysAgo)}
-                      disabled={quickSetupBusy !== null}
-                      style={[
-                        styles.setupChip,
-                        { backgroundColor: colors.primarySoft, borderColor: colors.primaryBorder },
-                      ]}
-                    >
-                      {quickSetupBusy === opt.daysAgo ? (
-                        <ActivityIndicator size="small" color={colors.primary} />
-                      ) : (
-                        <AppText
-                          variant="caption"
-                          weight="semibold"
-                          bounded
-                          color={colors.primaryDark}
-                        >
-                          {opt.label}
-                        </AppText>
-                      )}
-                    </ScalePressable>
-                  ))}
-                </View>
-
-                <TouchableOpacity
-                  onPress={onOpenCalendarForToday}
-                  style={styles.setupCalendarLink}
-                  activeOpacity={0.7}
-                >
-                  <Ionicons name="calendar-outline" size={15} color={colors.primary} />
-                  <AppText variant="caption" weight="semibold" color={colors.primary}>
-                    {t.dashboard.quickSetupCalendar}
-                  </AppText>
-                </TouchableOpacity>
-              </FadeInView>
-            ) : null}
-
-            {/* Daily Care Note for Win */}
+          {error ? (
             <FadeInView
-              delay={110}
-              style={[
-                styles.tipBox,
-                {
-                  backgroundColor:
-                    dashboard.current_phase === 'menstrual'
-                      ? colors.primarySoft
-                      : colors.surfaceMuted,
-                  borderColor:
-                    dashboard.current_phase === 'menstrual'
-                      ? colors.primaryBorder
-                      : colors.border,
-                },
-              ]}
+              duration={220}
+              style={[styles.errorCard, { backgroundColor: colors.dangerSoft }]}
             >
-              <Ionicons name={careNoteIcon} size={17} color={careNoteIconColor} />
-              <View style={styles.flex1}>
-                <AppText variant="caption" weight="semibold" color={colors.text}>
-                  {t.dashboard.phaseTipTitle}
+              <AppText variant="caption" color={colors.danger} style={styles.flex1}>
+                {error}
+              </AppText>
+              <ScalePressable
+                onPress={() => void loadDashboard(false)}
+                style={[styles.retryBtn, { backgroundColor: colors.danger }]}
+                accessibilityLabel={t.common.retry}
+              >
+                <AppText variant="micro" bounded color={colors.onPrimary}>
+                  {t.common.retry}
                 </AppText>
-                <AppText variant="caption" color={colors.textSecondary}>
-                  {getDailyCareNote(dashboard.current_phase, todayIso, lang)}
-                </AppText>
-              </View>
+              </ScalePressable>
             </FadeInView>
+          ) : null}
 
-            {/* Quick Flow Strip */}
-            <FadeInView delay={140} style={styles.section}>
-              <View style={styles.sectionHeader}>
-                <AppText variant="subheading" weight="semibold">
-                  {t.dashboard.quickLogTitle}
-                </AppText>
-                <TouchableOpacity
-                  onPress={onOpenCalendarForToday}
-                  activeOpacity={0.7}
-                  hitSlop={10}
+          {dashboard ? (
+            <>
+              {/* 3 & 4. Hero Cycle Status Card + Primary Actions */}
+              <FadeInView delay={50}>
+                <CycleStatusCard dashboard={dashboard}>
+                  {dashboard.in_fertile_window && !dashboard.predictions.is_paused ? (
+                    <View style={[styles.fertileBanner, { backgroundColor: colors.fertileSoft }]}>
+                      <Ionicons name="sparkles-outline" size={14} color={colors.fertile} />
+                      <AppText variant="caption" weight="semibold" bounded color={colors.fertile}>
+                        {t.dashboard.inFertileNow}
+                      </AppText>
+                    </View>
+                  ) : null}
+
+                  {/* 5. Primary Actions: Log Period + Log Symptoms */}
+                  {!showQuickSetup ? (
+                    <View style={styles.ctaRow}>
+                      <PrimaryActionButton
+                        flex
+                        variant="primary"
+                        icon={isMenstrualToday ? 'create-outline' : 'water-outline'}
+                        label={
+                          isMenstrualToday ? t.dashboard.primaryCtaEdit : t.dashboard.logPeriodBtn
+                        }
+                        loading={savingFlow !== null}
+                        onPress={() =>
+                          isMenstrualToday
+                            ? setSheetDate(todayIso)
+                            : void handleQuickFlow('medium')
+                        }
+                      />
+                      <PrimaryActionButton
+                        flex
+                        variant="secondary"
+                        icon="add-circle-outline"
+                        label={t.dashboard.logSymptomsBtn}
+                        onPress={() => {
+                          hapticSelection();
+                          setSheetDate(todayIso);
+                        }}
+                      />
+                    </View>
+                  ) : null}
+                </CycleStatusCard>
+              </FadeInView>
+
+              {/* First-Run Quick Start (when 0 periods logged) */}
+              {showQuickSetup ? (
+                <FadeInView
+                  delay={80}
+                  style={[
+                    styles.card,
+                    getElevation('card', isDark),
+                    { backgroundColor: colors.surface, borderColor: colors.primaryBorder },
+                  ]}
                 >
-                  <AppText variant="caption" weight="semibold" color={colors.primary}>
-                    {t.dashboard.addSymptomsCta} →
+                  <AppText variant="subheading" weight="bold">
+                    {t.dashboard.quickSetupTitle}
                   </AppText>
-                </TouchableOpacity>
-              </View>
-
-              <View style={styles.flowRow}>
-                {QUICK_FLOWS.map((level) => {
-                  const selected = todayFlow === level;
-                  const isBusy = savingFlow === level;
-                  return (
-                    <ScalePressable
-                      key={level}
-                      onPress={() => void handleQuickFlow(level)}
-                      disabled={savingFlow !== null}
-                      style={[
-                        styles.flowChip,
-                        {
-                          borderColor: selected ? colors.primary : colors.border,
-                          backgroundColor: selected ? colors.primary : colors.surface,
-                        },
-                      ]}
-                      accessibilityLabel={t.flow[level]}
-                    >
-                      {isBusy ? (
-                        <ActivityIndicator
-                          size="small"
-                          color={selected ? colors.onPrimary : colors.primary}
-                        />
-                      ) : (
-                        <AppText
-                          variant="caption"
-                          weight="semibold"
-                          bounded
-                          color={selected ? colors.onPrimary : colors.text}
-                        >
-                          {t.flow[level]}
-                        </AppText>
-                      )}
-                    </ScalePressable>
-                  );
-                })}
-              </View>
+                  <AppText variant="caption" color={colors.textSecondary}>
+                    {t.dashboard.quickSetupBody}
+                  </AppText>
+                  <View style={styles.chipWrap}>
+                    {[
+                      { daysAgo: 0, label: t.dashboard.quickSetupToday },
+                      { daysAgo: 1, label: t.dashboard.quickSetupYesterday },
+                      { daysAgo: 7, label: t.dashboard.quickSetupWeekAgo },
+                      { daysAgo: 14, label: t.dashboard.quickSetupTwoWeeksAgo },
+                    ].map((opt) => (
+                      <ScalePressable
+                        key={opt.daysAgo}
+                        onPress={() => void handleQuickStartPeriod(opt.daysAgo)}
+                        disabled={quickSetupBusy !== null}
+                        style={[
+                          styles.setupChip,
+                          {
+                            backgroundColor: colors.primarySoft,
+                            borderColor: colors.primaryBorder,
+                          },
+                        ]}
+                        accessibilityLabel={opt.label}
+                      >
+                        {quickSetupBusy === opt.daysAgo ? (
+                          <ActivityIndicator size="small" color={colors.primary} />
+                        ) : (
+                          <AppText
+                            variant="caption"
+                            weight="semibold"
+                            bounded
+                            color={colors.primaryDark}
+                          >
+                            {opt.label}
+                          </AppText>
+                        )}
+                      </ScalePressable>
+                    ))}
+                  </View>
+                  <TouchableOpacity
+                    onPress={onOpenCalendarForToday}
+                    style={styles.calendarLink}
+                    activeOpacity={0.7}
+                  >
+                    <Ionicons name="calendar-outline" size={15} color={colors.primary} />
+                    <AppText variant="caption" weight="semibold" color={colors.primary}>
+                      {t.dashboard.quickSetupCalendar}
+                    </AppText>
+                  </TouchableOpacity>
+                </FadeInView>
+              ) : null}
 
               {toast ? (
                 <FadeInView
@@ -448,264 +419,285 @@ export function DashboardScreen({
                   </AppText>
                 </FadeInView>
               ) : null}
-            </FadeInView>
 
-            {/* Forecast Matrix with Human-Friendly Dates */}
-            {!dashboard.predictions.is_paused ? (
-              <>
-                <View style={[styles.divider, { backgroundColor: colors.border }]} />
-                <FadeInView delay={180} style={styles.section}>
-                  <View style={styles.sectionHeader}>
-                    <AppText variant="subheading" weight="semibold">
-                      {t.dashboard.forecastTitle}
+              {/* 6. Daily Insights Horizontal Carousel */}
+              <FadeInView delay={100} style={styles.section}>
+                <SectionHeader title={t.dashboard.dailyInsightsTitle} />
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.insightScroll}
+                >
+                  <InsightCard
+                    width={256}
+                    tone={dashboard.current_phase === 'menstrual' ? 'rose' : 'teal'}
+                    icon={
+                      dashboard.current_phase === 'menstrual' ||
+                      dashboard.current_phase === 'luteal'
+                        ? 'heart-outline'
+                        : 'leaf-outline'
+                    }
+                    title={t.dashboard.phaseTipTitle}
+                    body={getDailyCareNote(dashboard.current_phase, todayIso, lang)}
+                  />
+                  <InsightCard
+                    width={236}
+                    tone="lavender"
+                    icon="sparkles-outline"
+                    title={t.phases[dashboard.current_phase]}
+                    body={t.phaseTips[dashboard.current_phase]}
+                    onPress={() => setSheetDate(todayIso)}
+                  />
+                </ScrollView>
+              </FadeInView>
+
+              {/* Quick 1-Tap Flow Strip */}
+              <FadeInView delay={125} style={styles.section}>
+                <SectionHeader
+                  title={t.dashboard.quickLogTitle}
+                  action={
+                    <TouchableOpacity onPress={() => setSheetDate(todayIso)} hitSlop={8}>
+                      <AppText variant="caption" weight="semibold" color={colors.primary}>
+                        {t.dashboard.addSymptomsCta}
+                      </AppText>
+                    </TouchableOpacity>
+                  }
+                />
+                <View style={styles.chipWrap}>
+                  {QUICK_FLOWS.map((level) => (
+                    <SymptomChip
+                      key={level}
+                      label={t.flow[level]}
+                      selected={todayFlow === level}
+                      disabled={savingFlow !== null}
+                      onPress={() => void handleQuickFlow(level)}
+                    />
+                  ))}
+                </View>
+              </FadeInView>
+
+              {/* 7. Recent Symptom Summary (Past 7 Days) */}
+              <FadeInView delay={150} style={styles.section}>
+                <SectionHeader title={t.dashboard.recentSymptomsTitle} />
+                <View
+                  style={[
+                    styles.card,
+                    { backgroundColor: colors.surface, borderColor: colors.border },
+                  ]}
+                >
+                  {recentSymptomSummary.length === 0 ? (
+                    <AppText variant="caption" color={colors.textMuted}>
+                      {t.dashboard.recentSymptomsEmpty}
                     </AppText>
+                  ) : (
+                    <View style={styles.chipWrap}>
+                      {recentSymptomSummary.map(([key, count]) => {
+                        const label =
+                          t.symptoms[key as keyof typeof t.symptoms] ?? key.replace(/_/g, ' ');
+                        return (
+                          <View
+                            key={key}
+                            style={[styles.summaryTag, { backgroundColor: colors.lavenderSoft }]}
+                          >
+                            <AppText variant="caption" weight="semibold" color={colors.lavender}>
+                              {label}
+                            </AppText>
+                            <AppText variant="micro" numeric bounded color={colors.textSecondary}>
+                              x{count}
+                            </AppText>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  )}
+                </View>
+              </FadeInView>
+
+              {/* 8. Helpful Cycle Information Cards */}
+              {!dashboard.predictions.is_paused ? (
+                <FadeInView delay={175} style={styles.section}>
+                  <SectionHeader
+                    title={t.dashboard.cycleInfoTitle}
+                    action={
+                      <View
+                        style={[styles.confidenceBadge, { backgroundColor: colors.lavenderSoft }]}
+                      >
+                        <AppText variant="micro" bounded color={colors.lavender}>
+                          {t.dashboard.confidence}:{' '}
+                          {t.confidence[dashboard.predictions.confidence_level]}
+                        </AppText>
+                      </View>
+                    }
+                  />
+                  <View style={styles.infoGrid}>
                     <View
-                      style={[styles.confidenceBadge, { backgroundColor: colors.surfaceMuted }]}
+                      style={[
+                        styles.infoTile,
+                        getElevation('card', isDark),
+                        { backgroundColor: colors.surface, borderColor: colors.border },
+                      ]}
                     >
-                      <AppText variant="micro" bounded color={colors.textSecondary}>
-                        {t.dashboard.confidence}:{' '}
-                        {t.confidence[dashboard.predictions.confidence_level]}
+                      <Ionicons name="water-outline" size={16} color={colors.primary} />
+                      <AppText variant="caption" color={colors.textMuted}>
+                        {t.dashboard.nextPeriod}
+                      </AppText>
+                      <AppText variant="subheading" weight="bold">
+                        {formatShortDate(dashboard.predictions.next_period_start, lang)}
+                      </AppText>
+                    </View>
+                    <View
+                      style={[
+                        styles.infoTile,
+                        getElevation('card', isDark),
+                        { backgroundColor: colors.surface, borderColor: colors.border },
+                      ]}
+                    >
+                      <Ionicons name="sparkles-outline" size={16} color={colors.ovulation} />
+                      <AppText variant="caption" color={colors.textMuted}>
+                        {t.dashboard.ovulation}
+                      </AppText>
+                      <AppText variant="subheading" weight="bold">
+                        {formatShortDate(dashboard.predictions.ovulation_date, lang)}
                       </AppText>
                     </View>
                   </View>
 
-                  <View
-                    style={[
-                      styles.forecastTable,
-                      { backgroundColor: colors.surface, borderColor: colors.border },
-                    ]}
-                  >
-                    <View style={[styles.forecastRow, { borderBottomColor: colors.border }]}>
-                      <View style={[styles.forecastCell, { borderRightColor: colors.border }]}>
-                        <AppText variant="caption" color={colors.textMuted}>
-                          {t.dashboard.nextPeriod}
-                        </AppText>
-                        <AppText variant="subheading" weight="bold">
-                          {formatShortDate(dashboard.predictions.next_period_start, lang)}
-                        </AppText>
-                      </View>
-                      <View style={styles.forecastCell}>
-                        <AppText variant="caption" color={colors.textMuted}>
-                          {t.dashboard.ovulation}
-                        </AppText>
-                        <AppText variant="subheading" weight="bold">
-                          {formatShortDate(dashboard.predictions.ovulation_date, lang)}
-                        </AppText>
-                      </View>
+                  <View style={styles.infoGrid}>
+                    <View
+                      style={[
+                        styles.infoTile,
+                        getElevation('card', isDark),
+                        { backgroundColor: colors.surface, borderColor: colors.border },
+                      ]}
+                    >
+                      <Ionicons name="leaf-outline" size={16} color={colors.fertile} />
+                      <AppText variant="caption" color={colors.textMuted}>
+                        {t.dashboard.fertileWindow}
+                      </AppText>
+                      <AppText variant="caption" weight="bold" color={colors.text}>
+                        {formatDateRange(
+                          dashboard.predictions.fertile_start,
+                          dashboard.predictions.fertile_end,
+                          lang,
+                        )}
+                      </AppText>
                     </View>
-
-                    <View style={styles.forecastRowBottom}>
-                      <View style={[styles.forecastCell, { borderRightColor: colors.border }]}>
-                        <AppText variant="caption" color={colors.textMuted}>
-                          {t.dashboard.fertileWindow}
+                    <View
+                      style={[
+                        styles.infoTile,
+                        getElevation('card', isDark),
+                        { backgroundColor: colors.surface, borderColor: colors.border },
+                      ]}
+                    >
+                      <Ionicons name="repeat-outline" size={16} color={colors.lavender} />
+                      <AppText variant="caption" color={colors.textMuted}>
+                        {t.dashboard.predictedCycle}
+                      </AppText>
+                      <View style={styles.inlineMetric}>
+                        <AppText variant="subheading" numeric weight="bold">
+                          {dashboard.predictions.predicted_cycle_len ?? '--'}
                         </AppText>
-                        <AppText variant="caption" weight="bold" color={colors.text}>
-                          {formatDateRange(
-                            dashboard.predictions.fertile_start,
-                            dashboard.predictions.fertile_end,
-                            lang,
-                          )}
-                        </AppText>
-                      </View>
-                      <View style={styles.forecastCell}>
-                        <AppText variant="caption" color={colors.textMuted}>
-                          {t.dashboard.predictedCycle}
-                        </AppText>
-                        <View style={styles.inlineMetric}>
-                          <AppText variant="subheading" numeric weight="bold">
-                            {dashboard.predictions.predicted_cycle_len ?? '--'}
+                        {dashboard.predictions.predicted_cycle_len ? (
+                          <AppText variant="caption" color={colors.textSecondary}>
+                            {t.dashboard.daysUnit}
                           </AppText>
-                          {dashboard.predictions.predicted_cycle_len ? (
-                            <AppText variant="caption" color={colors.textSecondary}>
-                              {t.dashboard.daysUnit}
-                            </AppText>
-                          ) : null}
-                        </View>
+                        ) : null}
                       </View>
                     </View>
                   </View>
                 </FadeInView>
-              </>
-            ) : null}
+              ) : null}
 
-            {/* Quiet Medical Statistical Notice */}
-            <FadeInView delay={220} style={styles.disclaimerRow}>
-              <Ionicons name="information-circle-outline" size={16} color={colors.textMuted} />
-              <View style={styles.flex1}>
-                <AppText variant="caption" weight="semibold" color={colors.textSecondary}>
-                  {t.dashboard.disclaimerTitle}
-                </AppText>
-                <AppText variant="caption" color={colors.textMuted}>
-                  {t.dashboard.disclaimerBody}
-                </AppText>
-              </View>
-            </FadeInView>
-          </>
-        ) : null}
-      </View>
-    </ScrollView>
+              {/* Quiet Statistical Estimate Notice */}
+              <FadeInView delay={200} style={styles.disclaimerRow}>
+                <Ionicons name="information-circle-outline" size={16} color={colors.textMuted} />
+                <View style={styles.flex1}>
+                  <AppText variant="caption" weight="semibold" color={colors.textSecondary}>
+                    {t.dashboard.disclaimerTitle}
+                  </AppText>
+                  <AppText variant="caption" color={colors.textMuted}>
+                    {t.dashboard.disclaimerBody}
+                  </AppText>
+                </View>
+              </FadeInView>
+            </>
+          ) : null}
+        </View>
+      </ScrollView>
+
+      <DayLogSheet
+        visible={sheetDate !== null}
+        dateIso={sheetDate}
+        existingLog={sheetDate ? (recentLogs[sheetDate] ?? null) : null}
+        baselinePeriodLen={profile?.baseline_period_len ?? 5}
+        onClose={() => setSheetDate(null)}
+        onSaved={(nextDash, savedLog) => {
+          setDashboard(nextDash);
+          if (sheetDate) {
+            setRecentLogs((prev) => {
+              const next = { ...prev };
+              if (savedLog) next[sheetDate] = savedLog;
+              else delete next[sheetDate];
+              return next;
+            });
+          }
+          showToast(t.dashboard.quickLogSaved);
+          onDataMutated();
+        }}
+      />
+    </>
   );
 }
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  content: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 116 },
-  innerColumn: {
-    width: '100%',
-    maxWidth: MAX_WEB_WIDTH,
-    alignSelf: 'center',
-    gap: 16,
-  },
+  content: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 118 },
+  innerColumn: { width: '100%', maxWidth: MAX_WEB_WIDTH, alignSelf: 'center', gap: 16 },
   flex1: { flex: 1 },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 10,
-  },
-  headerIdentity: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  miniAvatar: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  heroStage: {
-    alignItems: 'center',
-    paddingVertical: 2,
-    gap: 10,
-  },
   fertileBanner: {
     flexDirection: 'row',
     alignItems: 'center',
+    alignSelf: 'center',
     gap: 6,
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: RADIUS.pill,
   },
-  heroCtaWrap: {
-    marginTop: 2,
-  },
-  heroCtaBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    minHeight: 46,
-    paddingHorizontal: 22,
-    paddingVertical: 11,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
-  },
-  setupBox: {
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    padding: 16,
-    gap: 12,
-  },
-  setupChipGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
+  ctaRow: { flexDirection: 'row', gap: 10 },
+  card: { borderRadius: RADIUS.lg, borderWidth: 1, padding: 15, gap: 10 },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   setupChip: {
-    minHeight: 40,
+    minHeight: 44,
     paddingHorizontal: 14,
-    paddingVertical: 8,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
     justifyContent: 'center',
   },
-  setupCalendarLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingTop: 4,
-  },
-  tipBox: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    padding: 13,
-  },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-    width: '100%',
-  },
-  section: {
-    gap: 12,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 8,
-  },
-  flowRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  flowChip: {
-    minHeight: 40,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
-    justifyContent: 'center',
-  },
+  calendarLink: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 4 },
   toastPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     alignSelf: 'flex-start',
-    paddingHorizontal: 11,
-    paddingVertical: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: RADIUS.pill,
   },
-  confidenceBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+  section: { gap: 10 },
+  insightScroll: { gap: 12, paddingRight: 8 },
+  summaryTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: RADIUS.pill,
   },
-  forecastTable: {
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  forecastRow: {
-    flexDirection: 'row',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  forecastRowBottom: {
-    flexDirection: 'row',
-  },
-  forecastCell: {
-    flex: 1,
-    padding: 14,
-    gap: 4,
-    borderRightWidth: StyleSheet.hairlineWidth,
-    borderRightColor: 'transparent',
-  },
-  inlineMetric: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 5,
-  },
-  disclaimerRow: {
-    flexDirection: 'row',
-    gap: 10,
-    paddingTop: 2,
-    paddingHorizontal: 2,
-  },
+  confidenceBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: RADIUS.pill },
+  infoGrid: { flexDirection: 'row', gap: 10 },
+  infoTile: { flex: 1, borderRadius: RADIUS.lg, borderWidth: 1, padding: 14, gap: 5 },
+  inlineMetric: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
+  disclaimerRow: { flexDirection: 'row', gap: 10, paddingTop: 2, paddingHorizontal: 2 },
   errorCard: {
     borderRadius: RADIUS.md,
     padding: 14,
@@ -714,11 +706,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  retryBtn: {
-    minHeight: 36,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: RADIUS.xs,
-    justifyContent: 'center',
-  },
+  retryBtn: { minHeight: 36, paddingHorizontal: 12, borderRadius: RADIUS.xs, justifyContent: 'center' },
 });

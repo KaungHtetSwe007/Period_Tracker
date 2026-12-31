@@ -100,7 +100,10 @@ interface ScalePressableProps {
   scaleTo?: number;
   hitSlop?: Insets | number;
   style?: StyleProp<ViewStyle>;
+  /** Style for the outer Pressable (e.g. flex: 1 inside rows) */
+  containerStyle?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
+  accessibilityState?: { selected?: boolean; disabled?: boolean; checked?: boolean };
 }
 
 /**
@@ -113,7 +116,9 @@ export function ScalePressable({
   scaleTo = 0.965,
   hitSlop,
   style,
+  containerStyle,
   accessibilityLabel,
+  accessibilityState,
 }: ScalePressableProps) {
   const reduced = useReducedMotion();
   const scale = useRef(new Animated.Value(1)).current;
@@ -147,7 +152,8 @@ export function ScalePressable({
       hitSlop={hitSlop}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      style={styles.pressableReset}
+      accessibilityState={accessibilityState ?? (disabled ? { disabled: true } : undefined)}
+      style={[styles.pressableReset, containerStyle]}
     >
       <Animated.View style={[style, { transform: [{ scale }] }]}>{children}</Animated.View>
     </Pressable>

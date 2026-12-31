@@ -35,6 +35,7 @@ const envSchema = z.object({
   FCM_ACCESS_TOKEN: z.string().optional(),
   NOTIFICATION_WEBHOOK_URL: z.string().url().optional().or(z.literal('')),
   NOTIFICATION_WEBHOOK_SECRET: z.string().optional(),
+  ADMIN_SECRET: z.string().optional().default(''),
 });
 
 export type TrustProxyFunction = (address: string, hop: number) => boolean;

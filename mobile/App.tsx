@@ -16,17 +16,17 @@ import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Animated,
+  AppState,
   Easing,
-  Pressable,
   StyleSheet,
   View,
-  type LayoutChangeEvent,
 } from 'react-native';
-import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { AppText } from './src/components/AppText';
+import { AdminMessageModal } from './src/components/AdminMessageModal';
+import { AppTabBar } from './src/components/AppTabBar';
+import { BootSplashScreen } from './src/components/BootSplashScreen';
 import { GiftWelcomeModal } from './src/components/GiftWelcomeModal';
 import { useReducedMotion } from './src/components/Motion';
 import { GIFT_WELCOME_SEEN_KEY } from './src/config/gift';
@@ -36,12 +36,12 @@ import { CalendarScreen } from './src/screens/CalendarScreen';
 import { DashboardScreen } from './src/screens/DashboardScreen';
 import { InsightsScreen } from './src/screens/InsightsScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
+import { trackerApi } from './src/services/api';
 import { supabase } from './src/services/supabase';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
-import { getElevation, MAX_WEB_WIDTH, RADIUS } from './src/theme/tokens';
+import type { GiftMessage } from './src/types/api';
 
 type TabKey = 'today' | 'calendar' | 'insights' | 'profile';
-const TAB_ORDER: TabKey[] = ['today', 'calendar', 'insights', 'profile'];
 
 const TAB_ICONS: Record<
   TabKey,
@@ -52,37 +52,46 @@ const TAB_ICONS: Record<
   insights: { active: 'stats-chart', inactive: 'stats-chart-outline' },
   profile: { active: 'person', inactive: 'person-outline' },
 };
+const TAB_ORDER: TabKey[] = ['today', 'calendar', 'insights', 'profile'];
 
 function AuthenticatedShell({ onOpenGiftNote }: { onOpenGiftNote: () => void }) {
   const { t } = useI18n();
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   const reduced = useReducedMotion();
-  const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<TabKey>('today');
   const [refreshSignal, setRefreshSignal] = useState(0);
-  const [dockWidth, setDockWidth] = useState(0);
-
-  const indicatorX = useRef(new Animated.Value(0)).current;
-  const screenFade = useRef(new Animated.Value(1)).current;
-  const screenLift = useRef(new Animated.Value(0)).current;
-
-  const activeIdx = TAB_ORDER.indexOf(activeTab);
-  const innerWidth = Math.max(0, dockWidth - 12);
-  const tabSlotWidth = innerWidth / TAB_ORDER.length;
+  const [unreadQueue, setUnreadQueue] = useState<GiftMessage[]>([]);
 
   useEffect(() => {
-    if (tabSlotWidth <= 0) return;
-    if (reduced) {
-      indicatorX.setValue(activeIdx * tabSlotWidth);
-      return;
-    }
-    Animated.spring(indicatorX, {
-      toValue: activeIdx * tabSlotWidth,
-      useNativeDriver: true,
-      speed: 24,
-      bounciness: 4,
-    }).start();
-  }, [activeIdx, tabSlotWidth, indicatorX, reduced]);
+    let mounted = true;
+    const fetchUnread = () => {
+      void trackerApi
+        .listUnreadMessages()
+        .then(({ messages }) => {
+          if (mounted && messages.length > 0) {
+            setUnreadQueue(messages);
+          }
+        })
+        .catch(() => undefined);
+    };
+
+    fetchUnread();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') fetchUnread();
+    });
+    return () => {
+      mounted = false;
+      sub.remove();
+    };
+  }, []);
+
+  const handleDismissAdminMessage = (id: string) => {
+    setUnreadQueue((prev) => prev.filter((m) => m.id !== id));
+    void trackerApi.markMessageRead(id).catch(() => undefined);
+  };
+
+  const screenFade = useRef(new Animated.Value(1)).current;
+  const screenLift = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (reduced) {
@@ -108,12 +117,13 @@ function AuthenticatedShell({ onOpenGiftNote }: { onOpenGiftNote: () => void }) 
     ]).start();
   }, [activeTab, screenFade, screenLift, reduced]);
 
-  const handleDockLayout = (e: LayoutChangeEvent) => {
-    setDockWidth(e.nativeEvent.layout.width);
-  };
-
   const notifyMutated = () => setRefreshSignal((n) => n + 1);
-  const dockElevation = getElevation('dock', isDark);
+  const tabs = TAB_ORDER.map((key) => ({
+    key,
+    label: t.tabs[key],
+    icon: TAB_ICONS[key].inactive,
+    iconActive: TAB_ICONS[key].active,
+  }));
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
@@ -142,73 +152,27 @@ function AuthenticatedShell({ onOpenGiftNote }: { onOpenGiftNote: () => void }) 
         ) : null}
       </Animated.View>
 
-      {/* Dark/Light-aware Floating Pill Dock (centered at 640px max on Web) */}
-      <View
-        pointerEvents="box-none"
-        style={[styles.dockOverlay, { paddingBottom: Math.max(insets.bottom, 12) }]}
-      >
-        <View
-          style={[
-            styles.dockPill,
-            dockElevation,
-            { backgroundColor: colors.dockBg, borderColor: colors.border },
-          ]}
-          onLayout={handleDockLayout}
-        >
-          {tabSlotWidth > 0 ? (
-            <Animated.View
-              pointerEvents="none"
-              style={[
-                styles.slidingPill,
-                {
-                  width: tabSlotWidth,
-                  backgroundColor: colors.primarySoft,
-                  transform: [{ translateX: indicatorX }],
-                },
-              ]}
-            />
-          ) : null}
+      <AdminMessageModal
+        message={unreadQueue[0] ?? null}
+        onDismiss={handleDismissAdminMessage}
+      />
 
-          {TAB_ORDER.map((tab) => {
-            const selected = activeTab === tab;
-            const iconName = selected ? TAB_ICONS[tab].active : TAB_ICONS[tab].inactive;
-            return (
-              <Pressable
-                key={tab}
-                style={styles.tabItem}
-                onPress={() => setActiveTab(tab)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected }}
-                accessibilityLabel={t.tabs[tab]}
-              >
-                <Ionicons
-                  name={iconName}
-                  size={20}
-                  color={selected ? colors.primary : colors.textMuted}
-                />
-                <AppText
-                  variant="micro"
-                  weight={selected ? 'bold' : 'medium'}
-                  bounded
-                  color={selected ? colors.primaryDark : colors.textMuted}
-                  numberOfLines={1}
-                >
-                  {t.tabs[tab]}
-                </AppText>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
+      <AppTabBar tabs={tabs} active={activeTab} onChange={setActiveTab} />
     </SafeAreaView>
   );
 }
 
 function RootRouter() {
-  const { colors, isDark } = useTheme();
+  const { isDark } = useTheme();
   const [session, setSession] = useState<Session | null>(null);
   const [booting, setBooting] = useState(true);
+  const [minSplashDone, setMinSplashDone] = useState(false);
   const [showGiftModal, setShowGiftModal] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => setMinSplashDone(true), 1200);
+    return () => clearTimeout(t);
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -259,19 +223,21 @@ function RootRouter() {
     };
   }, []);
 
+  const showLoading = booting || !minSplashDone;
+
   return (
     <>
       <StatusBar style={isDark ? 'light' : 'dark'} />
-      {booting ? (
-        <View style={[styles.bootCenter, { backgroundColor: colors.bg }]}>
-          <ActivityIndicator size="large" color={colors.primary} />
-        </View>
+      {showLoading ? (
+        <BootSplashScreen />
       ) : session ? (
         <AuthenticatedShell onOpenGiftNote={() => setShowGiftModal(true)} />
       ) : (
         <AuthScreen />
       )}
-      <GiftWelcomeModal visible={showGiftModal} onClose={handleCloseGiftModal} />
+      {!showLoading ? (
+        <GiftWelcomeModal visible={showGiftModal} onClose={handleCloseGiftModal} />
+      ) : null}
     </>
   );
 }
@@ -292,13 +258,7 @@ export default function App() {
     <SafeAreaProvider>
       <ThemeProvider>
         <I18nProvider>
-          {!fontsLoaded && !fontError ? (
-            <View style={styles.bootCenter}>
-              <ActivityIndicator size="large" />
-            </View>
-          ) : (
-            <RootRouter />
-          )}
+          {!fontsLoaded && !fontError ? <BootSplashScreen /> : <RootRouter />}
         </I18nProvider>
       </ThemeProvider>
     </SafeAreaProvider>
@@ -312,39 +272,5 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  dockOverlay: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    paddingHorizontal: 18,
-    paddingTop: 8,
-    alignItems: 'center',
-  },
-  dockPill: {
-    width: '100%',
-    maxWidth: MAX_WEB_WIDTH,
-    flexDirection: 'row',
-    borderRadius: RADIUS.pill,
-    padding: 6,
-    borderWidth: 1,
-    position: 'relative',
-    alignItems: 'center',
-  },
-  slidingPill: {
-    position: 'absolute',
-    left: 6,
-    top: 6,
-    bottom: 6,
-    borderRadius: RADIUS.pill,
-  },
-  tabItem: {
-    flex: 1,
-    minHeight: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 6,
-    gap: 2,
   },
 });

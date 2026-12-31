@@ -1,18 +1,23 @@
 import { Ionicons } from '@expo/vector-icons';
 import { File as ExpoFile, Paths } from 'expo-file-system';
+import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   Platform,
   ScrollView,
   StyleSheet,
-  Switch,
   TextInput,
   View,
 } from 'react-native';
 import { AppText, getInputFontStyle } from '../components/AppText';
+import { BmiCard } from '../components/BmiCard';
 import { FadeInView, ScalePressable } from '../components/Motion';
+import { PrimaryActionButton } from '../components/PrimaryActionButton';
+import { SectionHeader } from '../components/SectionHeader';
+import { SettingsRow } from '../components/SettingsRow';
 import { SettingsSkeleton } from '../components/Skeleton';
 import { GIFT_DEDICATION, GIFT_RECIPIENT_NAME } from '../config/gift';
 import { interpolate, useI18n } from '../i18n';
@@ -21,7 +26,13 @@ import { hapticConfirm, hapticError, hapticSelection, hapticSuccess } from '../s
 import { enableDiscreetReminders } from '../services/reminders';
 import { supabase } from '../services/supabase';
 import { useTheme } from '../theme/ThemeContext';
-import { MAX_WEB_WIDTH, RADIUS, type ColorTokens, type ThemePreference } from '../theme/tokens';
+import {
+  getElevation,
+  MAX_WEB_WIDTH,
+  RADIUS,
+  type ColorTokens,
+  type ThemePreference,
+} from '../theme/tokens';
 import type { AvatarColor, LifeStageMode, Profile } from '../types/api';
 import { formatHour } from '../utils/dates';
 
@@ -32,16 +43,15 @@ const LIFE_STAGES: LifeStageMode[] = [
   'postpartum',
   'perimenopause',
 ];
-
 const THEME_MODES: ThemePreference[] = ['system', 'light', 'dark'];
 const AVATAR_TONES: AvatarColor[] = ['rose', 'sage', 'iris', 'ochre', 'slate'];
 
 function getAvatarTonePalette(colors: ColorTokens, tone: AvatarColor) {
   switch (tone) {
     case 'sage':
-      return { bg: colors.ovulatorySoft, fg: colors.ovulatory };
+      return { bg: colors.fertileSoft, fg: colors.fertile };
     case 'iris':
-      return { bg: colors.follicularSoft, fg: colors.follicular };
+      return { bg: colors.lavenderSoft, fg: colors.lavender };
     case 'ochre':
       return { bg: colors.lutealSoft, fg: colors.luteal };
     case 'slate':
@@ -51,83 +61,54 @@ function getAvatarTonePalette(colors: ColorTokens, tone: AvatarColor) {
   }
 }
 
-interface StepperRowProps {
+interface StepperControlProps {
+  value: string;
+  onDec: () => void;
+  onInc: () => void;
+  canDec: boolean;
+  canInc: boolean;
   label: string;
-  displayValue: string;
-  onDecrement: () => void;
-  onIncrement: () => void;
-  canDecrement: boolean;
-  canIncrement: boolean;
-  isFirst?: boolean;
 }
 
-function StepperRow({
-  label,
-  displayValue,
-  onDecrement,
-  onIncrement,
-  canDecrement,
-  canIncrement,
-  isFirst = false,
-}: StepperRowProps) {
+function StepperControl({ value, onDec, onInc, canDec, canInc, label }: StepperControlProps) {
   const { colors } = useTheme();
   return (
-    <View
-      style={[
-        styles.stepperRow,
-        !isFirst && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-      ]}
-    >
-      <AppText variant="body" weight="medium" style={styles.flex1}>
-        {label}
+    <View style={styles.stepperWrap}>
+      <ScalePressable
+        onPress={() => {
+          if (!canDec) return;
+          hapticSelection();
+          onDec();
+        }}
+        disabled={!canDec}
+        hitSlop={6}
+        style={[
+          styles.stepBtn,
+          { backgroundColor: colors.surfaceSubtle, borderColor: colors.border, opacity: canDec ? 1 : 0.4 },
+        ]}
+        accessibilityLabel={`Decrease ${label}`}
+      >
+        <Ionicons name="remove" size={16} color={colors.text} />
+      </ScalePressable>
+      <AppText variant="caption" numeric weight="bold" bounded style={styles.stepVal}>
+        {value}
       </AppText>
-      <View style={styles.stepperControls}>
-        <ScalePressable
-          onPress={() => {
-            if (!canDecrement) return;
-            hapticSelection();
-            onDecrement();
-          }}
-          disabled={!canDecrement}
-          hitSlop={6}
-          style={[
-            styles.stepBtn,
-            {
-              backgroundColor: colors.surfaceSubtle,
-              borderColor: colors.border,
-              opacity: canDecrement ? 1 : 0.4,
-            },
-          ]}
-          accessibilityLabel={`Decrease ${label}`}
-        >
-          <Ionicons name="remove" size={17} color={colors.text} />
-        </ScalePressable>
-
-        <AppText variant="subheading" numeric weight="bold" bounded style={styles.stepperVal}>
-          {displayValue}
-        </AppText>
-
-        <ScalePressable
-          onPress={() => {
-            if (!canIncrement) return;
-            hapticSelection();
-            onIncrement();
-          }}
-          disabled={!canIncrement}
-          hitSlop={6}
-          style={[
-            styles.stepBtn,
-            {
-              backgroundColor: colors.surfaceSubtle,
-              borderColor: colors.border,
-              opacity: canIncrement ? 1 : 0.4,
-            },
-          ]}
-          accessibilityLabel={`Increase ${label}`}
-        >
-          <Ionicons name="add" size={17} color={colors.text} />
-        </ScalePressable>
-      </View>
+      <ScalePressable
+        onPress={() => {
+          if (!canInc) return;
+          hapticSelection();
+          onInc();
+        }}
+        disabled={!canInc}
+        hitSlop={6}
+        style={[
+          styles.stepBtn,
+          { backgroundColor: colors.surfaceSubtle, borderColor: colors.border, opacity: canInc ? 1 : 0.4 },
+        ]}
+        accessibilityLabel={`Increase ${label}`}
+      >
+        <Ionicons name="add" size={16} color={colors.text} />
+      </ScalePressable>
     </View>
   );
 }
@@ -139,7 +120,7 @@ interface Props {
 
 export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
   const { lang, setLang, t } = useI18n();
-  const { colors, preference, setPreference } = useTheme();
+  const { colors, isDark, preference, setPreference } = useTheme();
   const inputFont = getInputFontStyle(lang);
 
   const [email, setEmail] = useState<string | null>(null);
@@ -151,6 +132,9 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
   const [displayName, setDisplayName] = useState('');
   const [birthYearText, setBirthYearText] = useState('');
   const [avatarColor, setAvatarColor] = useState<AvatarColor>('rose');
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [avatarImgErr, setAvatarImgErr] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [mode, setMode] = useState<LifeStageMode>('tracking');
   const [baselineCycle, setBaselineCycle] = useState(28);
   const [baselinePeriod, setBaselinePeriod] = useState(5);
@@ -175,6 +159,8 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
       setDisplayName(p.display_name ?? '');
       setBirthYearText(p.birth_year ? String(p.birth_year) : '');
       setAvatarColor(p.avatar_color ?? 'rose');
+      setAvatarUrl(p.avatar_url ?? null);
+      setAvatarImgErr(false);
       setMode(p.mode);
       setBaselineCycle(p.baseline_cycle_len);
       setBaselinePeriod(p.baseline_period_len);
@@ -182,10 +168,7 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
       setNotificationHour(p.notification_hour);
       setDiscreet(p.discreet_notifications);
     } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : t.common.error,
-      });
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : t.common.error });
     } finally {
       setLoading(false);
     }
@@ -195,6 +178,57 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
     void loadProfile();
   }, [loadProfile]);
 
+  const handlePickAvatar = async () => {
+    hapticSelection();
+    setFeedback(null);
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        hapticError();
+        setFeedback({
+          type: 'err',
+          text:
+            lang === 'my'
+              ? 'ဓာတ်ပုံရွေးရန် Gallery ခွင့်ပြုချက် လိုအပ်ပါသည်။'
+              : 'Photo library permission is required to upload a profile picture.',
+        });
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.75,
+        base64: true,
+      });
+      if (result.canceled || !result.assets[0]) return;
+
+      const asset = result.assets[0];
+      setUploadingPhoto(true);
+      const uploadedUrl = await trackerApi.uploadAvatar(
+        asset.uri,
+        asset.mimeType ?? 'image/jpeg',
+        asset.base64,
+      );
+      const res = await trackerApi.updateProfile({ avatar_url: uploadedUrl });
+      setProfile(res.profile);
+      setAvatarUrl(uploadedUrl);
+      setAvatarImgErr(false);
+      hapticSuccess();
+      setFeedback({
+        type: 'ok',
+        text: lang === 'my' ? 'ပရိုဖိုင်ဓာတ်ပုံ ပြောင်းလဲပြီးပါပြီ။' : 'Profile photo updated.',
+      });
+      onDataMutated();
+    } catch (err) {
+      hapticError();
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : t.common.error });
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
   const handleSaveProfile = async () => {
     hapticConfirm();
     setSaving(true);
@@ -202,7 +236,6 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
     try {
       const detectedTz =
         Intl.DateTimeFormat().resolvedOptions().timeZone || profile?.timezone || 'UTC';
-
       let parsedBirthYear: number | null = null;
       if (birthYearText.trim().length > 0) {
         const yr = Number(birthYearText.trim());
@@ -232,10 +265,7 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
       onDataMutated();
     } catch (err) {
       hapticError();
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : t.common.error,
-      });
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : t.common.error });
     } finally {
       setSaving(false);
     }
@@ -257,10 +287,7 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
       });
     } catch (err) {
       hapticError();
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : t.common.error,
-      });
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : t.common.error });
     } finally {
       setBusyAction(null);
     }
@@ -273,7 +300,6 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
     try {
       const content = await trackerApi.exportData(format);
       const filename = `win-cycle-export-${new Date().toISOString().slice(0, 10)}.${format}`;
-
       if (Platform.OS === 'web') {
         const blob = new Blob([content], {
           type: format === 'csv' ? 'text/csv;charset=utf-8' : 'application/json;charset=utf-8',
@@ -291,15 +317,11 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
           await Sharing.shareAsync(exportFile.uri);
         }
       }
-
       hapticSuccess();
       setFeedback({ type: 'ok', text: `Exported ${filename}` });
     } catch (err) {
       hapticError();
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : t.common.error,
-      });
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : t.common.error });
     } finally {
       setBusyAction(null);
     }
@@ -320,10 +342,7 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
       await supabase.auth.signOut();
     } catch (err) {
       hapticError();
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : t.common.error,
-      });
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : t.common.error });
     } finally {
       setBusyAction(null);
     }
@@ -332,12 +351,6 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
   const handleSignOut = async () => {
     hapticSelection();
     await supabase.auth.signOut();
-  };
-
-  const themeLabel = (pref: ThemePreference) => {
-    if (pref === 'system') return t.profile.themeSystem;
-    if (pref === 'light') return t.profile.themeLight;
-    return t.profile.themeDark;
   };
 
   if (loading && !profile) {
@@ -353,6 +366,12 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
       ? new Date().getFullYear() - Number(birthYearText)
       : null;
 
+  const themeLabel = (pref: ThemePreference) => {
+    if (pref === 'system') return t.profile.themeSystem;
+    if (pref === 'light') return t.profile.themeLight;
+    return t.profile.themeDark;
+  };
+
   return (
     <ScrollView
       style={[styles.scroll, { backgroundColor: colors.bg }]}
@@ -361,70 +380,128 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
       keyboardShouldPersistTaps="handled"
     >
       <View style={styles.innerColumn}>
-        {/* Personal Profile Identity Header */}
-        <FadeInView delay={0} distance={8} style={styles.profileHeader}>
-          <View style={[styles.avatarCircle, { backgroundColor: avatarPalette.bg }]}>
-            {initialChar ? (
-              <AppText variant="title" weight="bold" bounded color={avatarPalette.fg}>
-                {initialChar}
+        {/* 1. User Profile Card */}
+        <FadeInView
+          delay={0}
+          distance={6}
+          style={[
+            styles.profileCard,
+            getElevation('card', isDark),
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <View style={styles.profileTopRow}>
+            <ScalePressable
+              onPress={() => void handlePickAvatar()}
+              disabled={uploadingPhoto}
+              style={styles.avatarTouch}
+              accessibilityLabel={t.profile.changePhoto}
+            >
+              <View style={[styles.avatarCircle, { backgroundColor: avatarPalette.bg }]}>
+                {uploadingPhoto ? (
+                  <ActivityIndicator color={avatarPalette.fg} />
+                ) : avatarUrl && !avatarImgErr ? (
+                  <Image
+                    source={{ uri: avatarUrl }}
+                    style={styles.avatarImage}
+                    onError={() => setAvatarImgErr(true)}
+                  />
+                ) : (
+                  <AppText variant="title" weight="bold" bounded color={avatarPalette.fg}>
+                    {initialChar}
+                  </AppText>
+                )}
+              </View>
+              <View
+                style={[
+                  styles.cameraBadge,
+                  { backgroundColor: colors.primary, borderColor: colors.surface },
+                ]}
+              >
+                <Ionicons name="camera" size={11} color={colors.onPrimary} />
+              </View>
+            </ScalePressable>
+
+            <View style={styles.flex1}>
+              <AppText variant="title" numberOfLines={1}>
+                {resolvedName}
               </AppText>
-            ) : (
-              <Ionicons name="person-outline" size={26} color={avatarPalette.fg} />
-            )}
+              <View style={styles.subMetaRow}>
+                {email ? (
+                  <AppText variant="caption" numeric color={colors.textMuted} numberOfLines={1}>
+                    {email}
+                  </AppText>
+                ) : null}
+                {parsedAge !== null && parsedAge >= 10 && parsedAge <= 90 ? (
+                  <View style={[styles.agePill, { backgroundColor: colors.lavenderSoft }]}>
+                    <AppText variant="micro" bounded color={colors.lavender}>
+                      {interpolate(t.profile.ageLabel, { age: parsedAge })}
+                    </AppText>
+                  </View>
+                ) : null}
+              </View>
+            </View>
+
+            <ScalePressable
+              onPress={() => {
+                hapticSelection();
+                setEditingIdentity((v) => !v);
+              }}
+              style={[
+                styles.editPill,
+                {
+                  backgroundColor: editingIdentity ? colors.primarySoft : colors.surfaceMuted,
+                  borderColor: editingIdentity ? colors.primaryBorder : colors.border,
+                },
+              ]}
+              accessibilityLabel={t.profile.editProfile}
+            >
+              <AppText
+                variant="micro"
+                bounded
+                color={editingIdentity ? colors.primaryDark : colors.textSecondary}
+              >
+                {editingIdentity ? t.profile.closeEdit : t.profile.editProfile}
+              </AppText>
+            </ScalePressable>
           </View>
 
-          <View style={styles.identityMeta}>
-            <AppText variant="title" numberOfLines={1}>
-              {resolvedName}
-            </AppText>
-            <View style={styles.subMetaRow}>
-              {email ? (
-                <AppText variant="caption" numeric color={colors.textMuted} numberOfLines={1}>
-                  {email}
-                </AppText>
-              ) : null}
-              {parsedAge !== null && parsedAge >= 10 && parsedAge <= 90 ? (
-                <View style={[styles.agePill, { backgroundColor: colors.surfaceMuted }]}>
-                  <AppText variant="micro" bounded color={colors.textSecondary}>
-                    {interpolate(t.profile.ageLabel, { age: parsedAge })}
-                  </AppText>
-                </View>
-              ) : null}
+          <View style={[styles.statRow, { borderTopColor: colors.border }]}>
+            <View style={[styles.statCell, { borderRightColor: colors.border }]}>
+              <AppText variant="heading" numeric weight="bold">
+                {baselineCycle}d
+              </AppText>
+              <AppText variant="micro" bounded color={colors.textMuted}>
+                {t.profile.statCycle}
+              </AppText>
+            </View>
+            <View style={[styles.statCell, { borderRightColor: colors.border }]}>
+              <AppText variant="heading" numeric weight="bold">
+                {baselinePeriod}d
+              </AppText>
+              <AppText variant="micro" bounded color={colors.textMuted}>
+                {t.profile.statPeriod}
+              </AppText>
+            </View>
+            <View style={styles.statCellLast}>
+              <AppText variant="caption" weight="bold" bounded numberOfLines={1}>
+                {t.modes[mode]}
+              </AppText>
+              <AppText variant="micro" bounded color={colors.textMuted}>
+                {t.profile.statMode}
+              </AppText>
             </View>
           </View>
-
-          <ScalePressable
-            onPress={() => {
-              hapticSelection();
-              setEditingIdentity((v) => !v);
-            }}
-            style={[
-              styles.editPill,
-              {
-                backgroundColor: editingIdentity ? colors.primarySoft : colors.surface,
-                borderColor: editingIdentity ? colors.primaryBorder : colors.border,
-              },
-            ]}
-            accessibilityLabel={t.profile.editProfile}
-          >
-            <AppText
-              variant="micro"
-              bounded
-              color={editingIdentity ? colors.primaryDark : colors.textSecondary}
-            >
-              {editingIdentity ? t.profile.closeEdit : t.profile.editProfile}
-            </AppText>
-          </ScalePressable>
         </FadeInView>
 
-        {/* Inline Editable Profile Identity Drawer */}
+        {/* Inline Edit Identity Drawer */}
         {editingIdentity ? (
           <FadeInView
             duration={220}
-            distance={6}
             style={[
-              styles.groupedBox,
-              { backgroundColor: colors.surface, borderColor: colors.border },
+              styles.editBox,
+              getElevation('card', isDark),
+              { backgroundColor: colors.surface, borderColor: colors.primaryBorder },
             ]}
           >
             <View style={styles.fieldGap}>
@@ -435,11 +512,7 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
                 style={[
                   styles.input,
                   inputFont,
-                  {
-                    borderColor: colors.border,
-                    backgroundColor: colors.surfaceSubtle,
-                    color: colors.text,
-                  },
+                  { borderColor: colors.border, backgroundColor: colors.surfaceSubtle, color: colors.text },
                 ]}
                 placeholder={t.profile.displayNamePlaceholder}
                 placeholderTextColor={colors.textMuted}
@@ -458,11 +531,7 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
                 style={[
                   styles.input,
                   inputFont,
-                  {
-                    borderColor: colors.border,
-                    backgroundColor: colors.surfaceSubtle,
-                    color: colors.text,
-                  },
+                  { borderColor: colors.border, backgroundColor: colors.surfaceSubtle, color: colors.text },
                 ]}
                 placeholder={t.profile.birthYearPlaceholder}
                 placeholderTextColor={colors.textMuted}
@@ -480,7 +549,6 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
               <View style={styles.swatchRow}>
                 {AVATAR_TONES.map((tone) => {
                   const pal = getAvatarTonePalette(colors, tone);
-                  const selected = avatarColor === tone;
                   return (
                     <ScalePressable
                       key={tone}
@@ -490,7 +558,7 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
                       }}
                       style={[
                         styles.swatchOuter,
-                        { borderColor: selected ? pal.fg : 'transparent' },
+                        { borderColor: avatarColor === tone ? pal.fg : 'transparent' },
                       ]}
                       accessibilityLabel={`Avatar color ${tone}`}
                     >
@@ -501,70 +569,21 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
               </View>
             </View>
 
-            <ScalePressable
-              style={[
-                styles.primaryBtn,
-                { backgroundColor: colors.ctaBg },
-                saving && styles.disabledBtn,
-              ]}
+            <PrimaryActionButton
+              label={t.profile.saveProfile}
+              icon="checkmark"
+              loading={saving}
               onPress={() => void handleSaveProfile()}
-              disabled={saving}
-            >
-              {saving ? (
-                <ActivityIndicator color={colors.onDarkButton} />
-              ) : (
-                <AppText variant="subheading" weight="semibold" bounded color={colors.onDarkButton}>
-                  {t.profile.saveProfile}
-                </AppText>
-              )}
-            </ScalePressable>
+            />
           </FadeInView>
         ) : null}
-
-        {/* Unified Personal Cycle Summary Strip */}
-        <FadeInView
-          delay={50}
-          style={[
-            styles.statStrip,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-        >
-          <View style={[styles.statCell, { borderRightColor: colors.border }]}>
-            <AppText variant="heading" numeric weight="bold">
-              {baselineCycle}d
-            </AppText>
-            <AppText variant="micro" bounded color={colors.textMuted}>
-              {t.profile.statCycle}
-            </AppText>
-          </View>
-          <View style={[styles.statCell, { borderRightColor: colors.border }]}>
-            <AppText variant="heading" numeric weight="bold">
-              {baselinePeriod}d
-            </AppText>
-            <AppText variant="micro" bounded color={colors.textMuted}>
-              {t.profile.statPeriod}
-            </AppText>
-          </View>
-          <View style={styles.statCellLast}>
-            <AppText variant="caption" weight="bold" bounded numberOfLines={1}>
-              {t.modes[mode]}
-            </AppText>
-            <AppText variant="micro" bounded color={colors.textMuted}>
-              {t.profile.statMode}
-            </AppText>
-          </View>
-        </FadeInView>
 
         {feedback ? (
           <FadeInView
             duration={200}
-            distance={4}
             style={[
               styles.feedbackBox,
-              {
-                backgroundColor:
-                  feedback.type === 'ok' ? colors.successSoft : colors.dangerSoft,
-              },
+              { backgroundColor: feedback.type === 'ok' ? colors.successSoft : colors.dangerSoft },
             ]}
           >
             <AppText
@@ -577,14 +596,18 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
           </FadeInView>
         ) : null}
 
-        {/* Life-Stage Goal */}
-        <FadeInView delay={90} style={styles.section}>
-          <AppText variant="caption" weight="semibold" color={colors.textMuted}>
-            {t.profile.lifeStage}
-          </AppText>
+        {/* BMI Calculator */}
+        <FadeInView delay={30}>
+          <BmiCard age={parsedAge} />
+        </FadeInView>
+
+        {/* 2. Life-Stage Goal */}
+        <FadeInView delay={50} style={styles.section}>
+          <SectionHeader title={t.profile.lifeStage} />
           <View
             style={[
-              styles.groupedList,
+              styles.groupedCard,
+              getElevation('card', isDark),
               { backgroundColor: colors.surface, borderColor: colors.border },
             ]}
           >
@@ -594,29 +617,22 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
                 <ScalePressable
                   key={m}
                   scaleTo={0.99}
-                  style={[
-                    styles.modeRow,
-                    idx > 0 && {
-                      borderTopWidth: StyleSheet.hairlineWidth,
-                      borderTopColor: colors.border,
-                    },
-                    active && { backgroundColor: colors.primarySoft },
-                  ]}
                   onPress={() => {
                     hapticSelection();
                     setMode(m);
                   }}
+                  accessibilityLabel={t.modes[m]}
+                  style={[
+                    styles.modeRow,
+                    idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+                    active && { backgroundColor: colors.primarySoft },
+                  ]}
                 >
-                  <View
-                    style={[
-                      styles.radioOuter,
-                      { borderColor: active ? colors.primary : colors.textMuted },
-                    ]}
-                  >
-                    {active ? (
-                      <View style={[styles.radioInner, { backgroundColor: colors.primary }]} />
-                    ) : null}
-                  </View>
+                  <Ionicons
+                    name={active ? 'radio-button-on' : 'radio-button-off'}
+                    size={19}
+                    color={active ? colors.primary : colors.textMuted}
+                  />
                   <AppText
                     variant="body"
                     weight={active ? 'semibold' : 'regular'}
@@ -630,268 +646,241 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
           </View>
         </FadeInView>
 
-        {/* Cycle & Reminder Steppers (effortless 1-tap +/-) */}
-        <FadeInView delay={130} style={styles.section}>
-          <AppText variant="caption" weight="semibold" color={colors.textMuted}>
-            {t.profile.cycleDefaultsTitle}
-          </AppText>
+        {/* 3. Cycle Preferences & Reminder Settings */}
+        <FadeInView delay={90} style={styles.section}>
+          <SectionHeader title={t.profile.cycleDefaultsTitle} />
           <View
             style={[
-              styles.groupedList,
+              styles.groupedCard,
+              getElevation('card', isDark),
               { backgroundColor: colors.surface, borderColor: colors.border },
             ]}
           >
-            <StepperRow
+            <SettingsRow
               isFirst
+              icon="repeat-outline"
               label={t.profile.baselineCycle}
-              displayValue={`${baselineCycle}d`}
-              canDecrement={baselineCycle > 18}
-              canIncrement={baselineCycle < 60}
-              onDecrement={() => setBaselineCycle((v) => v - 1)}
-              onIncrement={() => setBaselineCycle((v) => v + 1)}
+              trailing={
+                <StepperControl
+                  label={t.profile.baselineCycle}
+                  value={`${baselineCycle}d`}
+                  canDec={baselineCycle > 18}
+                  canInc={baselineCycle < 60}
+                  onDec={() => setBaselineCycle((v) => v - 1)}
+                  onInc={() => setBaselineCycle((v) => v + 1)}
+                />
+              }
             />
-            <StepperRow
+            <SettingsRow
+              icon="water-outline"
               label={t.profile.baselinePeriod}
-              displayValue={`${baselinePeriod}d`}
-              canDecrement={baselinePeriod > 1}
-              canIncrement={baselinePeriod < 12}
-              onDecrement={() => setBaselinePeriod((v) => v - 1)}
-              onIncrement={() => setBaselinePeriod((v) => v + 1)}
+              trailing={
+                <StepperControl
+                  label={t.profile.baselinePeriod}
+                  value={`${baselinePeriod}d`}
+                  canDec={baselinePeriod > 1}
+                  canInc={baselinePeriod < 12}
+                  onDec={() => setBaselinePeriod((v) => v - 1)}
+                  onInc={() => setBaselinePeriod((v) => v + 1)}
+                />
+              }
             />
-            <StepperRow
+            <SettingsRow
+              icon="hourglass-outline"
               label={t.profile.lutealLen}
-              displayValue={`${lutealLen}d`}
-              canDecrement={lutealLen > 9}
-              canIncrement={lutealLen < 18}
-              onDecrement={() => setLutealLen((v) => v - 1)}
-              onIncrement={() => setLutealLen((v) => v + 1)}
+              trailing={
+                <StepperControl
+                  label={t.profile.lutealLen}
+                  value={`${lutealLen}d`}
+                  canDec={lutealLen > 9}
+                  canInc={lutealLen < 18}
+                  onDec={() => setLutealLen((v) => v - 1)}
+                  onInc={() => setLutealLen((v) => v + 1)}
+                />
+              }
             />
-            <StepperRow
+            <SettingsRow
+              icon="time-outline"
               label={t.profile.notificationHour}
-              displayValue={formatHour(notificationHour)}
-              canDecrement={notificationHour > 0}
-              canIncrement={notificationHour < 23}
-              onDecrement={() => setNotificationHour((v) => v - 1)}
-              onIncrement={() => setNotificationHour((v) => v + 1)}
+              trailing={
+                <StepperControl
+                  label={t.profile.notificationHour}
+                  value={formatHour(notificationHour)}
+                  canDec={notificationHour > 0}
+                  canInc={notificationHour < 23}
+                  onDec={() => setNotificationHour((v) => v - 1)}
+                  onInc={() => setNotificationHour((v) => v + 1)}
+                />
+              }
             />
-
-            <View
-              style={[
-                styles.switchRow,
-                { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-              ]}
-            >
-              <View style={styles.flex1}>
-                <AppText variant="body" weight="medium">
-                  {t.profile.discreetToggle}
-                </AppText>
-                <AppText variant="caption" color={colors.textMuted}>
-                  {t.profile.discreetHint}
-                </AppText>
-              </View>
-              <Switch
-                value={discreet}
-                onValueChange={(v) => {
+            <SettingsRow
+              icon="eye-off-outline"
+              label={t.profile.discreetToggle}
+              hint={t.profile.discreetHint}
+              toggle={{
+                value: discreet,
+                onChange: (v) => {
                   hapticSelection();
                   setDiscreet(v);
-                }}
-                trackColor={{ false: colors.borderStrong, true: colors.primaryBorder }}
-                thumbColor={discreet ? colors.primary : colors.surface}
-              />
-            </View>
+                },
+              }}
+            />
+            <SettingsRow
+              icon="notifications-outline"
+              label={t.profile.enablePush}
+              onPress={() => void handleRegisterPush()}
+              value={busyAction === 'push' ? '...' : undefined}
+            />
           </View>
 
-          <ScalePressable
-            style={[
-              styles.primaryBtn,
-              { backgroundColor: colors.ctaBg },
-              saving && styles.disabledBtn,
-            ]}
+          <PrimaryActionButton
+            label={t.profile.saveProfile}
+            icon="checkmark"
+            loading={saving}
             onPress={() => void handleSaveProfile()}
-            disabled={saving}
-            accessibilityLabel={t.profile.saveProfile}
-          >
-            {saving ? (
-              <ActivityIndicator color={colors.onDarkButton} />
-            ) : (
-              <AppText variant="subheading" weight="semibold" bounded color={colors.onDarkButton}>
-                {t.profile.saveProfile}
-              </AppText>
-            )}
-          </ScalePressable>
-
-          <ScalePressable
-            style={[
-              styles.secondaryBtn,
-              { borderColor: colors.primaryBorder, backgroundColor: colors.primarySoft },
-            ]}
-            onPress={() => void handleRegisterPush()}
-            disabled={busyAction !== null}
-          >
-            {busyAction === 'push' ? (
-              <ActivityIndicator color={colors.primary} />
-            ) : (
-              <>
-                <Ionicons name="notifications-outline" size={17} color={colors.primary} />
-                <AppText variant="caption" weight="semibold" bounded color={colors.primaryDark}>
-                  {t.profile.enablePush}
-                </AppText>
-              </>
-            )}
-          </ScalePressable>
+          />
         </FadeInView>
 
-        {/* Language & Appearance */}
-        <FadeInView delay={170} style={styles.section}>
-          <AppText variant="caption" weight="semibold" color={colors.textMuted}>
-            {t.profile.preferencesTitle}
-          </AppText>
-
+        {/* 4. Language & Theme Settings */}
+        <FadeInView delay={130} style={styles.section}>
+          <SectionHeader title={t.profile.preferencesTitle} />
           <View style={styles.segmentedRow}>
-            <View style={styles.flex1}>
-              <ScalePressable
-                style={[
-                  styles.segBtn,
-                  {
-                    borderColor: lang === 'my' ? colors.ctaBg : colors.border,
-                    backgroundColor: lang === 'my' ? colors.ctaBg : colors.surface,
-                  },
-                ]}
-                onPress={() => {
-                  hapticSelection();
-                  setLang('my');
-                }}
+            <ScalePressable
+              containerStyle={styles.flex1}
+              style={[
+                styles.segBtn,
+                {
+                  borderColor: lang === 'my' ? colors.primary : colors.border,
+                  backgroundColor: lang === 'my' ? colors.primarySoft : colors.surface,
+                },
+              ]}
+              onPress={() => {
+                hapticSelection();
+                setLang('my');
+              }}
+              accessibilityLabel="Myanmar language"
+            >
+              <AppText
+                variant="caption"
+                weight="semibold"
+                bounded
+                color={lang === 'my' ? colors.primaryDark : colors.text}
               >
-                <AppText
-                  variant="caption"
-                  weight="semibold"
-                  bounded
-                  color={lang === 'my' ? colors.onDarkButton : colors.text}
-                >
-                  မြန်မာ (Burmese)
-                </AppText>
-              </ScalePressable>
-            </View>
-            <View style={styles.flex1}>
-              <ScalePressable
-                style={[
-                  styles.segBtn,
-                  {
-                    borderColor: lang === 'en' ? colors.ctaBg : colors.border,
-                    backgroundColor: lang === 'en' ? colors.ctaBg : colors.surface,
-                  },
-                ]}
-                onPress={() => {
-                  hapticSelection();
-                  setLang('en');
-                }}
+                မြန်မာ (Burmese)
+              </AppText>
+            </ScalePressable>
+            <ScalePressable
+              containerStyle={styles.flex1}
+              style={[
+                styles.segBtn,
+                {
+                  borderColor: lang === 'en' ? colors.primary : colors.border,
+                  backgroundColor: lang === 'en' ? colors.primarySoft : colors.surface,
+                },
+              ]}
+              onPress={() => {
+                hapticSelection();
+                setLang('en');
+              }}
+              accessibilityLabel="English language"
+            >
+              <AppText
+                variant="caption"
+                numeric
+                weight="semibold"
+                bounded
+                color={lang === 'en' ? colors.primaryDark : colors.text}
               >
-                <AppText
-                  variant="caption"
-                  numeric
-                  weight="semibold"
-                  bounded
-                  color={lang === 'en' ? colors.onDarkButton : colors.text}
-                >
-                  English
-                </AppText>
-              </ScalePressable>
-            </View>
+                English
+              </AppText>
+            </ScalePressable>
           </View>
 
           <View style={styles.segmentedRow}>
             {THEME_MODES.map((pref) => {
               const active = preference === pref;
               return (
-                <View key={pref} style={styles.flex1}>
-                  <ScalePressable
-                    style={[
-                      styles.segBtn,
-                      {
-                        borderColor: active ? colors.primary : colors.border,
-                        backgroundColor: active ? colors.primarySoft : colors.surface,
-                      },
-                    ]}
-                    onPress={() => {
-                      hapticSelection();
-                      setPreference(pref);
-                    }}
+                <ScalePressable
+                  key={pref}
+                  containerStyle={styles.flex1}
+                  style={[
+                    styles.segBtn,
+                    {
+                      borderColor: active ? colors.primary : colors.border,
+                      backgroundColor: active ? colors.primarySoft : colors.surface,
+                    },
+                  ]}
+                  onPress={() => {
+                    hapticSelection();
+                    setPreference(pref);
+                  }}
+                  accessibilityLabel={themeLabel(pref)}
+                >
+                  <AppText
+                    variant="caption"
+                    weight="semibold"
+                    bounded
+                    color={active ? colors.primaryDark : colors.text}
                   >
-                    <AppText
-                      variant="caption"
-                      weight="semibold"
-                      bounded
-                      color={active ? colors.primaryDark : colors.text}
-                    >
-                      {themeLabel(pref)}
-                    </AppText>
-                  </ScalePressable>
-                </View>
+                    {themeLabel(pref)}
+                  </AppText>
+                </ScalePressable>
               );
             })}
           </View>
         </FadeInView>
 
-        {/* Privacy, Export & Account Controls */}
-        <FadeInView delay={210} style={styles.section}>
-          <AppText variant="caption" weight="semibold" color={colors.textMuted}>
-            {t.profile.privacySection}
-          </AppText>
-
-          <View style={styles.segmentedRow}>
-            <View style={styles.flex1}>
-              <ScalePressable
-                style={[
-                  styles.secondaryBtn,
-                  { borderColor: colors.border, backgroundColor: colors.surface },
-                ]}
-                onPress={() => void handleExport('json')}
-                disabled={busyAction !== null}
-              >
-                <Ionicons name="download-outline" size={16} color={colors.primary} />
-                <AppText variant="caption" weight="semibold" bounded color={colors.text}>
-                  {t.profile.exportJson}
-                </AppText>
-              </ScalePressable>
-            </View>
-
-            <View style={styles.flex1}>
-              <ScalePressable
-                style={[
-                  styles.secondaryBtn,
-                  { borderColor: colors.border, backgroundColor: colors.surface },
-                ]}
-                onPress={() => void handleExport('csv')}
-                disabled={busyAction !== null}
-              >
-                <Ionicons name="document-text-outline" size={16} color={colors.primary} />
-                <AppText variant="caption" weight="semibold" bounded color={colors.text}>
-                  {t.profile.exportCsv}
-                </AppText>
-              </ScalePressable>
-            </View>
-          </View>
-
-          {!showDeleteConfirm ? (
-            <ScalePressable
-              style={[
-                styles.dangerOutlineBtn,
-                { borderColor: colors.danger, backgroundColor: colors.dangerSoft },
-              ]}
+        {/* 5. Privacy, Data Export & Account */}
+        <FadeInView delay={170} style={styles.section}>
+          <SectionHeader title={t.profile.privacySection} />
+          <View
+            style={[
+              styles.groupedCard,
+              getElevation('card', isDark),
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <SettingsRow
+              isFirst
+              icon="heart-outline"
+              label={keepsake.keepsakeTitle}
+              hint={keepsake.keepsakeSubtitle}
               onPress={() => {
                 hapticSelection();
-                setShowDeleteConfirm(true);
+                onOpenGiftNote();
               }}
-            >
-              <Ionicons name="trash-outline" size={16} color={colors.danger} />
-              <AppText variant="caption" weight="semibold" bounded color={colors.danger}>
-                {t.profile.deleteAccount}
-              </AppText>
-            </ScalePressable>
-          ) : (
+            />
+            <SettingsRow
+              icon="download-outline"
+              label={t.profile.exportJson}
+              value={busyAction === 'export-json' ? '...' : undefined}
+              onPress={() => void handleExport('json')}
+            />
+            <SettingsRow
+              icon="document-text-outline"
+              label={t.profile.exportCsv}
+              value={busyAction === 'export-csv' ? '...' : undefined}
+              onPress={() => void handleExport('csv')}
+            />
+            <SettingsRow
+              icon="trash-outline"
+              label={t.profile.deleteAccount}
+              destructive
+              onPress={() => {
+                hapticSelection();
+                setShowDeleteConfirm((v) => !v);
+              }}
+            />
+            <SettingsRow
+              icon="log-out-outline"
+              label={t.profile.signOut}
+              onPress={() => void handleSignOut()}
+            />
+          </View>
+
+          {showDeleteConfirm ? (
             <FadeInView
               duration={200}
-              distance={4}
               style={[styles.deleteConfirmBox, { backgroundColor: colors.dangerSoft }]}
             >
               <AppText variant="caption" weight="semibold" color={colors.danger}>
@@ -901,11 +890,7 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
                 style={[
                   styles.input,
                   inputFont,
-                  {
-                    borderColor: colors.danger,
-                    backgroundColor: colors.surface,
-                    color: colors.text,
-                  },
+                  { borderColor: colors.danger, backgroundColor: colors.surface, color: colors.text },
                 ]}
                 placeholder="DELETE_MY_ACCOUNT"
                 placeholderTextColor={colors.textMuted}
@@ -914,75 +899,33 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
                 onChangeText={setDeletePhrase}
               />
               <View style={styles.segmentedRow}>
-                <View style={styles.flex1}>
-                  <ScalePressable
-                    style={[
-                      styles.secondaryBtn,
-                      { borderColor: colors.border, backgroundColor: colors.surface },
-                    ]}
-                    onPress={() => {
-                      setShowDeleteConfirm(false);
-                      setDeletePhrase('');
-                    }}
-                  >
-                    <AppText variant="caption" weight="semibold" bounded color={colors.text}>
-                      {t.common.cancel}
-                    </AppText>
-                  </ScalePressable>
-                </View>
-                <View style={styles.flex1}>
-                  <ScalePressable
-                    style={[styles.dangerSolidBtn, { backgroundColor: colors.danger }]}
-                    onPress={() => void handleDeleteAccount()}
-                    disabled={busyAction === 'delete'}
-                  >
-                    <AppText variant="micro" bounded color={colors.onPrimary}>
-                      {t.profile.deleteConfirmBtn}
-                    </AppText>
-                  </ScalePressable>
-                </View>
+                <ScalePressable
+                  containerStyle={styles.flex1}
+                  style={[styles.segBtn, { borderColor: colors.border, backgroundColor: colors.surface }]}
+                  onPress={() => {
+                    setShowDeleteConfirm(false);
+                    setDeletePhrase('');
+                  }}
+                  accessibilityLabel={t.common.cancel}
+                >
+                  <AppText variant="caption" weight="semibold" bounded color={colors.text}>
+                    {t.common.cancel}
+                  </AppText>
+                </ScalePressable>
+                <ScalePressable
+                  containerStyle={styles.flex1}
+                  style={[styles.segBtn, { borderColor: colors.danger, backgroundColor: colors.danger }]}
+                  onPress={() => void handleDeleteAccount()}
+                  disabled={busyAction === 'delete'}
+                  accessibilityLabel={t.profile.deleteConfirmBtn}
+                >
+                  <AppText variant="micro" bounded color={colors.onPrimary}>
+                    {t.profile.deleteConfirmBtn}
+                  </AppText>
+                </ScalePressable>
               </View>
             </FadeInView>
-          )}
-
-          {/* Personal Keepsake Note */}
-          <ScalePressable
-            style={[
-              styles.keepsakeRow,
-              { backgroundColor: colors.primarySoft, borderColor: colors.primaryBorder },
-            ]}
-            onPress={() => {
-              hapticSelection();
-              onOpenGiftNote();
-            }}
-            accessibilityLabel={keepsake.keepsakeTitle}
-          >
-            <View style={[styles.keepsakeIconWrap, { backgroundColor: colors.surface }]}>
-              <Ionicons name="heart-outline" size={18} color={colors.primary} />
-            </View>
-            <View style={styles.flex1}>
-              <AppText variant="body" weight="semibold" color={colors.primaryDark}>
-                {keepsake.keepsakeTitle}
-              </AppText>
-              <AppText variant="caption" color={colors.textSecondary}>
-                {keepsake.keepsakeSubtitle}
-              </AppText>
-            </View>
-            <Ionicons name="chevron-forward" size={17} color={colors.primary} />
-          </ScalePressable>
-
-          <ScalePressable
-            style={[
-              styles.signOutBtn,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
-            onPress={() => void handleSignOut()}
-          >
-            <Ionicons name="log-out-outline" size={18} color={colors.textSecondary} />
-            <AppText variant="body" weight="semibold" bounded color={colors.textSecondary}>
-              {t.profile.signOut}
-            </AppText>
-          </ScalePressable>
+          ) : null}
         </FadeInView>
       </View>
     </ScrollView>
@@ -991,55 +934,42 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  content: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 116 },
-  innerColumn: {
-    width: '100%',
-    maxWidth: MAX_WEB_WIDTH,
-    alignSelf: 'center',
-    gap: 18,
-  },
+  content: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 118 },
+  innerColumn: { width: '100%', maxWidth: MAX_WEB_WIDTH, alignSelf: 'center', gap: 18 },
   flex1: { flex: 1 },
-  profileHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-  },
+  profileCard: { borderRadius: RADIUS.xl, borderWidth: 1, overflow: 'hidden' },
+  profileTopRow: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16 },
+  avatarTouch: { position: 'relative' },
   avatarCircle: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
+    width: 62,
+    height: 62,
+    borderRadius: 31,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  avatarImage: { width: 62, height: 62, borderRadius: 31 },
+  cameraBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  identityMeta: {
-    flex: 1,
-    gap: 3,
-  },
-  subMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  agePill: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: RADIUS.pill,
-  },
+  subMetaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 2 },
+  agePill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: RADIUS.pill },
   editPill: {
     minHeight: 36,
     paddingHorizontal: 12,
-    paddingVertical: 6,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
     justifyContent: 'center',
   },
-  statStrip: {
-    flexDirection: 'row',
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    paddingVertical: 13,
-  },
+  statRow: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, paddingVertical: 12 },
   statCell: {
     flex: 1,
     alignItems: 'center',
@@ -1047,15 +977,10 @@ const styles = StyleSheet.create({
     borderRightWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 6,
   },
-  statCellLast: {
-    flex: 1.3,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-    paddingHorizontal: 6,
-  },
-  section: { gap: 10 },
+  statCellLast: { flex: 1.3, alignItems: 'center', justifyContent: 'center', gap: 2, paddingHorizontal: 6 },
+  editBox: { borderRadius: RADIUS.lg, borderWidth: 1, padding: 16, gap: 14 },
   fieldGap: { gap: 6 },
+  input: { borderWidth: 1, borderRadius: RADIUS.sm, paddingHorizontal: 12, minHeight: 44, fontSize: 14 },
   swatchRow: { flexDirection: 'row', gap: 12, paddingVertical: 4 },
   swatchOuter: {
     width: 38,
@@ -1065,64 +990,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  swatchDot: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-  },
+  swatchDot: { width: 26, height: 26, borderRadius: 13 },
   feedbackBox: { borderRadius: RADIUS.sm, padding: 12 },
-  segmentedRow: { flexDirection: 'row', gap: 10 },
-  segBtn: {
-    minHeight: 44,
-    paddingVertical: 10,
-    paddingHorizontal: 10,
-    borderRadius: RADIUS.sm,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  groupedList: {
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  groupedBox: {
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    padding: 16,
-    gap: 14,
-  },
+  section: { gap: 10 },
+  groupedCard: { borderRadius: RADIUS.lg, borderWidth: 1, overflow: 'hidden' },
   modeRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     minHeight: 48,
-    paddingVertical: 11,
     paddingHorizontal: 14,
+    paddingVertical: 10,
   },
-  radioOuter: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  radioInner: { width: 9, height: 9, borderRadius: 4.5 },
-  stepperRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    minHeight: 52,
-    gap: 10,
-  },
-  stepperControls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
+  stepperWrap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   stepBtn: {
     width: 34,
     height: 34,
@@ -1131,93 +1011,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepperVal: {
-    minWidth: 74,
-    textAlign: 'center',
-  },
-  input: {
-    borderWidth: 1,
-    borderRadius: RADIUS.sm,
-    paddingHorizontal: 12,
+  stepVal: { minWidth: 62, textAlign: 'center' },
+  segmentedRow: { flexDirection: 'row', gap: 10 },
+  segBtn: {
     minHeight: 44,
-    paddingVertical: 10,
-    fontSize: 14,
-  },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  primaryBtn: {
-    borderRadius: RADIUS.sm,
-    minHeight: 46,
-    paddingVertical: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  disabledBtn: { opacity: 0.6 },
-  secondaryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    minHeight: 44,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderRadius: RADIUS.sm,
+    paddingHorizontal: 10,
+    borderRadius: RADIUS.pill,
     borderWidth: 1,
-  },
-  dangerOutlineBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    minHeight: 44,
-    paddingVertical: 10,
-    borderRadius: RADIUS.sm,
-    borderWidth: 1,
-  },
-  deleteConfirmBox: {
-    gap: 10,
-    padding: 14,
-    borderRadius: RADIUS.sm,
-  },
-  dangerSolidBtn: {
-    borderRadius: RADIUS.sm,
-    minHeight: 44,
-    paddingVertical: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  keepsakeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    marginTop: 4,
-  },
-  keepsakeIconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  signOutBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    minHeight: 46,
-    paddingVertical: 11,
-    borderRadius: RADIUS.sm,
-    borderWidth: 1,
-    marginTop: 4,
-  },
+  deleteConfirmBox: { gap: 10, padding: 14, borderRadius: RADIUS.md },
 });

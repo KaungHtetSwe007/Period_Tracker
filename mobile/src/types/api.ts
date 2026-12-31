@@ -23,6 +23,7 @@ export interface Profile {
   display_name?: string | null;
   birth_year?: number | null;
   avatar_color?: AvatarColor;
+  avatar_url?: string | null;
   timezone: string;
   mode: LifeStageMode;
   baseline_cycle_len: number;
@@ -132,4 +133,12 @@ export interface PushToken {
   reminder_days_before: number;
   custom_message: string | null;
   enabled: boolean;
+}
+
+export interface GiftMessage {
+  id: string;
+  title: string;
+  body: string;
+  is_read: boolean;
+  created_at: string;
 }

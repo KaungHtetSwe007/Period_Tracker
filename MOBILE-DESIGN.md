@@ -35,7 +35,7 @@ max taps to any core screen: 1
 
 | Dial | Value | Rationale |
 | --- | --- | --- |
-| `DESIGN_EXPRESSION` | `6` | Branded-minimalist editorial content & typography (`Noto Sans Myanmar` + `Plus Jakarta Sans`), disciplined single accent, zero visual noise |
+| `DESIGN_EXPRESSION` | `7` | Soft Flo-inspired editorial minimalism (`Noto Sans Myanmar` + `Plus Jakarta Sans`), warm cream `#FBF7F3`, dusty rose-clay, teal fertile & muted lavender accents |
 | `MOTION_INTENSITY` | `5` | UI-thread spring press feedback (`0.96`), 920ms cycle-ring arc sweep, serene ambient halo, staggered first-mount entrances, full Reduce Motion fallback |
 | `VISUAL_DENSITY` | `4` | Calm consumer health spacing (`20pt` horizontal margins, generous Burmese line heights, `>= 44pt` touch targets) |
 
@@ -74,6 +74,7 @@ max taps to any core screen: 1
 - Script-aware bilingual typography component: `mobile/src/components/AppText.tsx`
 - UI-thread motion primitives & Reduced Motion hook: `mobile/src/components/Motion.tsx`
 - Layout-mirrored skeleton loaders: `mobile/src/components/Skeleton.tsx`
+- Reusable Flo-inspired UI primitives: `AppHeader`, `WeekCalendarStrip`, `CycleStatusCard`, `PrimaryActionButton`, `InsightCard`, `SymptomCategoryCard`, `SymptomChip`, `CycleCalendarLegend`, `SectionHeader`, `EmptyState`, `BottomSheet`, `DayLogSheet`, `SettingsRow`, `AppTabBar`
 - Personal gift configuration & daily care notes: `mobile/src/config/gift.ts`
 - First-open keepsake welcome modal: `mobile/src/components/GiftWelcomeModal.tsx`
 - Haptics vocabulary wrapper: `mobile/src/services/haptics.ts`
