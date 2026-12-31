@@ -37,6 +37,10 @@ import { DashboardScreen } from './src/screens/DashboardScreen';
 import { InsightsScreen } from './src/screens/InsightsScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { trackerApi } from './src/services/api';
+import {
+  registerExpoPushTokenSilently,
+  showLocalNotificationBar,
+} from './src/services/reminders';
 import { supabase } from './src/services/supabase';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import type { GiftMessage } from './src/types/api';
@@ -64,11 +68,18 @@ function AuthenticatedShell({ onOpenGiftNote }: { onOpenGiftNote: () => void }) 
 
   useEffect(() => {
     let mounted = true;
+    void registerExpoPushTokenSilently();
+
     const fetchUnread = () => {
       void trackerApi
         .listUnreadMessages()
         .then(({ messages }) => {
           if (mounted && messages.length > 0) {
+            // Fire real notification-bar alert for the newest unread message
+            const newest = messages[0];
+            if (newest) {
+              void showLocalNotificationBar(newest.title, newest.body);
+            }
             setUnreadQueue(messages);
           }
         })

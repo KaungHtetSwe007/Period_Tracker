@@ -76,7 +76,7 @@ const ADMIN_HTML = `<!DOCTYPE html>
     <div class="header">
       <div>
         <span class="badge">FOR WIN</span>
-        <h1>Pop-Up Message Admin</h1>
+        <h1>Notification Admin</h1>
       </div>
       <button id="logoutBtn" class="btn-del hidden" onclick="logout()">Lock</button>
     </div>
@@ -91,11 +91,11 @@ const ADMIN_HTML = `<!DOCTYPE html>
     <div id="appArea" class="hidden">
       <div class="card">
         <div id="sendStatus" class="status"></div>
-        <label for="titleInput">Pop-Up Title (ခေါင်းစဉ်)</label>
+        <label for="titleInput">Notification Title (ခေါင်းစဉ်)</label>
         <input id="titleInput" type="text" maxlength="120" placeholder="e.g. Win အတွက် မှာစကားလေး" />
-        <label for="bodyInput">Message (ပို့ချင်တဲ့ စာသား)</label>
+        <label for="bodyInput">Notification Message (ပို့ချင်တဲ့ စာသား)</label>
         <textarea id="bodyInput" maxlength="1000" placeholder="ရေများများသောက်ပြီး ဂရုစိုက်ပါနော်..."></textarea>
-        <button class="btn-primary" onclick="sendMessage()">Send Pop-Up to Win</button>
+        <button class="btn-primary" onclick="sendMessage()">Send Notification to Win</button>
       </div>
 
       <div class="card">
@@ -154,10 +154,14 @@ const ADMIN_HTML = `<!DOCTYPE html>
       const body = document.getElementById('bodyInput').value.trim();
       if (!title || !body) return showStatus('sendStatus', 'err', 'Title and message are required.');
       try {
-        await api('/admin/api/messages', { method: 'POST', body: JSON.stringify({ title, body }) });
+        const res = await api('/admin/api/messages', { method: 'POST', body: JSON.stringify({ title, body }) });
         document.getElementById('titleInput').value = '';
         document.getElementById('bodyInput').value = '';
-        showStatus('sendStatus', 'ok', 'Sent! It will pop up next time Win opens the app.');
+        const sent = res.push && res.push.sent ? res.push.sent : 0;
+        const statusMsg = sent > 0
+          ? 'Sent push notification to Win (' + sent + ' device)!'
+          : 'Saved! (Win has not enabled Reminders in Profile yet, so it will notify when she opens the app.)';
+        showStatus('sendStatus', 'ok', statusMsg);
         loadMessages();
       } catch (e) {
         showStatus('sendStatus', 'err', e.message);
@@ -230,7 +234,7 @@ export async function registerAdminRoutes(app: FastifyInstance, config: AppConfi
     return reply.code(200).send({ messages: data ?? [] });
   });
 
-  // Send a new pop-up message to Win
+  // Send a new notification message to Win (DB + real Expo Push Notification to notification bar)
   app.post('/admin/api/messages', async (request, reply) => {
     if (!verifyAdmin(config, request, reply)) return;
     const body = createMessageSchema.parse(request.body);
@@ -249,7 +253,52 @@ export async function registerAdminRoutes(app: FastifyInstance, config: AppConfi
     if (error) {
       return reply.code(500).send({ error: 'DatabaseError', message: error.message });
     }
-    return reply.code(201).send({ message: data });
+
+    // Deliver real remote push notifications to all registered ExponentPushToken devices
+    let sent = 0;
+    let failed = 0;
+    const { data: tokenRows } = await adminClient
+      .from('push_tokens')
+      .select('token')
+      .eq('enabled', true);
+
+    const expoTokens = (tokenRows ?? [])
+      .map((r) => String(r.token ?? ''))
+      .filter((tok) => tok.startsWith('ExponentPushToken[') || tok.startsWith('ExpoPushToken['));
+
+    if (expoTokens.length > 0) {
+      const messages = expoTokens.map((to) => ({
+        to,
+        title: body.title,
+        body: body.body,
+        sound: 'default',
+        priority: 'high',
+        channelId: 'reminders',
+      }));
+
+      try {
+        const pushRes = await fetch('https://exp.host/--/api/v2/push/send', {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(messages),
+        });
+        if (pushRes.ok) {
+          sent = expoTokens.length;
+        } else {
+          failed = expoTokens.length;
+        }
+      } catch {
+        failed = expoTokens.length;
+      }
+    }
+
+    return reply.code(201).send({
+      message: data,
+      push: { targets: expoTokens.length, sent, failed },
+    });
   });
 
   // Delete a sent message

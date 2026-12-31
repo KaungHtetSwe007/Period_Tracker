@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import type { Prediction, Profile } from '../types/api';
@@ -21,10 +22,62 @@ function ensureNotificationHandler() {
 async function ensureAndroidChannel() {
   if (Platform.OS !== 'android') return;
   await Notifications.setNotificationChannelAsync('reminders', {
-    name: 'Calendar Reminders',
-    importance: Notifications.AndroidImportance.DEFAULT,
+    name: 'Win Notifications',
+    importance: Notifications.AndroidImportance.HIGH,
     vibrationPattern: [0, 150, 100, 150],
   });
+}
+
+function getEasProjectId(): string | undefined {
+  const extra = Constants.expoConfig?.extra as { eas?: { projectId?: string } } | undefined;
+  return extra?.eas?.projectId ?? Constants.easConfig?.projectId;
+}
+
+/**
+ * Displays an immediate native notification in the phone's notification bar.
+ */
+export async function showLocalNotificationBar(title: string, body: string): Promise<void> {
+  if (Platform.OS === 'web') return;
+  ensureNotificationHandler();
+  await ensureAndroidChannel();
+  const { status } = await Notifications.getPermissionsAsync();
+  if (status !== 'granted') return;
+
+  await Notifications.scheduleNotificationAsync({
+    content: {
+      title,
+      body,
+      sound: 'default',
+      ...(Platform.OS === 'android' ? { channelId: 'reminders' } : {}),
+    },
+    trigger: null,
+  });
+}
+
+/**
+ * Silently refreshes the Expo Push Token with the backend when permission is already granted.
+ */
+export async function registerExpoPushTokenSilently(daysBefore = 2): Promise<void> {
+  if (Platform.OS === 'web') return;
+  try {
+    ensureNotificationHandler();
+    await ensureAndroidChannel();
+    const { status } = await Notifications.getPermissionsAsync();
+    if (status !== 'granted') return;
+
+    const projectId = getEasProjectId();
+    if (!projectId) return;
+    const tokenRes = await Notifications.getExpoPushTokenAsync({ projectId });
+    if (tokenRes.data && tokenRes.data.length >= 10) {
+      await trackerApi.registerPushToken({
+        token: tokenRes.data,
+        platform: Platform.OS === 'ios' ? 'ios' : 'android',
+        reminder_days_before: daysBefore,
+      });
+    }
+  } catch {
+    // Expected in Expo Go SDK 53+ or when FCM credentials are not yet linked
+  }
 }
 
 function buildReminderTimestamp(
@@ -114,24 +167,22 @@ export async function enableDiscreetReminders(
     },
   });
 
-  // 2. Attempt remote push token registration when supported (Development/Production build)
+  // 2. Register Expo Push Token (for real notification-bar push from /admin & reminders)
   try {
-    const deviceToken = await Notifications.getDevicePushTokenAsync();
-    const tokenStr =
-      typeof deviceToken.data === 'string'
-        ? deviceToken.data
-        : JSON.stringify(deviceToken.data);
-
-    if (tokenStr.length >= 10) {
-      await trackerApi.registerPushToken({
-        token: tokenStr,
-        platform: Platform.OS === 'ios' ? 'ios' : 'android',
-        reminder_days_before: daysBefore,
-      });
-      return { mode: 'remote_and_local', scheduledForDate };
+    const projectId = getEasProjectId();
+    if (projectId) {
+      const expoToken = await Notifications.getExpoPushTokenAsync({ projectId });
+      if (expoToken.data && expoToken.data.length >= 10) {
+        await trackerApi.registerPushToken({
+          token: expoToken.data,
+          platform: Platform.OS === 'ios' ? 'ios' : 'android',
+          reminder_days_before: daysBefore,
+        });
+        return { mode: 'remote_and_local', scheduledForDate };
+      }
     }
   } catch {
-    // Expected in Android Expo Go SDK 53+ where remote push tokens require a Dev Build.
+    // Expected in Android Expo Go SDK 53+ where remote push requires a standalone APK + FCM.
     // On-device local reminders above are already active and scheduled cleanly.
   }
 
