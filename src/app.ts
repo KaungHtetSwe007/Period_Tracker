@@ -128,7 +128,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     });
   });
 
-  // Unauthenticated lightweight health & readiness endpoints
+  // Unauthenticated lightweight root, health & readiness endpoints
+  app.get('/', async () => ({
+    status: 'ok',
+    service: 'win-period-tracker-api',
+  }));
+
   app.get('/health', async () => ({
     status: 'ok',
     service: 'period-tracker-api',
