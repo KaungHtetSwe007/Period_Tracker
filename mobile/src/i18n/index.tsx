@@ -30,8 +30,8 @@ export const MOOD_KEYS = [
 
 const translations = {
   en: {
-    appName: 'LunaFlow',
-    tagline: 'Private, adaptive cycle tracking',
+    appName: 'Win',
+    tagline: 'Your private cycle & daily care companion',
     tabs: {
       today: 'Today',
       calendar: 'Calendar',
@@ -78,7 +78,7 @@ const translations = {
       daysUnit: 'days',
       confidence: 'Confidence',
       inFertileNow: 'Inside estimated fertile window',
-      phaseTipTitle: 'Daily Guidance',
+      phaseTipTitle: 'Daily Care for Win',
       disclaimerTitle: 'Statistical Estimate Only',
       disclaimerBody:
         'Fertility windows and cycle predictions are statistical estimates, not medical contraception or diagnosis.',
@@ -89,7 +89,7 @@ const translations = {
       ovulatory: 'Peak estimated fertile window. Log LH tests or BBT for tighter personal calibration.',
       luteal: 'Progesterone peaks before your next period. Prioritize steady sleep and magnesium-rich foods.',
       paused: 'Forecasts are paused for your current life stage. You can still log symptoms and notes anytime.',
-      uninitialized: 'Log your first flow day so LunaFlow can tailor predictions to your rhythm.',
+      uninitialized: 'Log your first flow day so Win can tailor predictions to your rhythm.',
     },
     phases: {
       menstrual: 'Menstrual',
@@ -189,11 +189,11 @@ const translations = {
     },
     profile: {
       title: 'Profile',
-      unnamed: 'Your Profile',
+      unnamed: 'Win',
       editProfile: 'Edit Profile',
       closeEdit: 'Done',
       displayName: 'Display Name',
-      displayNamePlaceholder: 'How should we address you?',
+      displayNamePlaceholder: 'Win',
       birthYear: 'Birth Year (Optional)',
       birthYearPlaceholder: 'e.g. 1998',
       avatarColor: 'Avatar Tone',
@@ -241,8 +241,8 @@ const translations = {
     },
   },
   my: {
-    appName: 'LunaFlow',
-    tagline: 'လုံခြုံတိကျသော ရာသီစက်ဝန်း မှတ်တမ်း',
+    appName: 'Win',
+    tagline: 'Win အတွက် သီးသန့် ကျန်းမာရေးနှင့် စက်ဝန်းမှတ်တမ်း',
     tabs: {
       today: 'ယနေ့',
       calendar: 'ပြက္ခဒိန်',
@@ -289,7 +289,7 @@ const translations = {
       daysUnit: 'ရက်',
       confidence: 'တိကျမှု',
       inFertileNow: 'သန္ဓေအောင်နိုင်ချေကာလအတွင်း ရောက်နေသည်',
-      phaseTipTitle: 'ယနေ့အတွက် ကျန်းမာရေးအကြံပြုချက်',
+      phaseTipTitle: 'Win အတွက် ယနေ့ဂရုစိုက်မှု',
       disclaimerTitle: 'စာရင်းအင်းခန့်မှန်းချက်သာ ဖြစ်သည်',
       disclaimerBody:
         'သန္ဓေအောင်နိုင်ချေကာလနှင့် ခန့်မှန်းချက်များသည် စာရင်းအင်းတွက်ချက်မှုသာဖြစ်ပြီး ဆေးဘက်ဆိုင်ရာ သန္ဓေတားနည်းလမ်းအဖြစ် မသုံးရပါ။',
@@ -400,11 +400,11 @@ const translations = {
     },
     profile: {
       title: 'ပရိုဖိုင်',
-      unnamed: 'သင့်ပရိုဖိုင်',
+      unnamed: 'Win',
       editProfile: 'ပရိုဖိုင်ပြင်မည်',
       closeEdit: 'ပြီးပြီ',
       displayName: 'အမည်',
-      displayNamePlaceholder: 'သင့်အမည် ထည့်ပါ',
+      displayNamePlaceholder: 'Win',
       birthYear: 'မွေးနှစ် (ရွေးချယ်ရန်)',
       birthYearPlaceholder: 'ဥပမာ 1998',
       avatarColor: 'ပရိုဖိုင်အရောင်',

@@ -102,7 +102,7 @@ export async function enableDiscreetReminders(
   // Send a brief discreet confirmation ping in 2 seconds so the user knows alerts work
   await Notifications.scheduleNotificationAsync({
     content: {
-      title: discreet ? 'Calendar Reminder' : 'LunaFlow',
+      title: discreet ? 'Calendar Reminder' : 'Win',
       body: discreet
         ? 'Discreet reminders are now enabled on this device.'
         : 'Cycle reminders are now enabled on this device.',

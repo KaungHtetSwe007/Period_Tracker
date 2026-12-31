@@ -1,14 +1,15 @@
-# MOBILE-DESIGN.md — LunaFlow Period Tracker
+# MOBILE-DESIGN.md - Win (Personal Gift Edition)
 
-Standing design source of truth for the React Native / Expo mobile application (`mobile/`).
+Standing design source of truth for the **Win** React Native / Expo mobile application (`mobile/`).
 Every screen, component, and future redesign pass inherits these commitments.
 
 ## App Read
 
 ```
-APP READ: Privacy-first menstrual health & cycle tracking app for bilingual (Myanmar + English)
-users; calm, clinical-minimalist editorial language with warm stone neutrals and one dusty
-rose-clay accent.
+APP READ: Intimate, privacy-first menstrual health & cycle tracking gift app crafted
+specially for Win (bilingual Myanmar + English); calm editorial minimalism with warm stone
+neutrals, dusty rose-clay accent, first-open keepsake welcome card, and phase-aware daily
+care notes.
 platforms: Android first-class · iOS first-class · web best-effort (max-width 640px)
 posture: unified-brand
 offline: graceful error + retry banner (network-backed Supabase RLS + Fastify API)
@@ -73,4 +74,6 @@ max taps to any core screen: 1
 - Script-aware bilingual typography component: `mobile/src/components/AppText.tsx`
 - UI-thread motion primitives & Reduced Motion hook: `mobile/src/components/Motion.tsx`
 - Layout-mirrored skeleton loaders: `mobile/src/components/Skeleton.tsx`
+- Personal gift configuration & daily care notes: `mobile/src/config/gift.ts`
+- First-open keepsake welcome modal: `mobile/src/components/GiftWelcomeModal.tsx`
 - Haptics vocabulary wrapper: `mobile/src/services/haptics.ts`

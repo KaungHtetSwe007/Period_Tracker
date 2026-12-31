@@ -73,7 +73,23 @@ npm run mobile:ios       # iOS Simulator
 npm run mobile:web       # Browser preview
 ```
 
-> **Physical phone note:** Edit `mobile/.env` and change `EXPO_PUBLIC_API_URL=http://localhost:3000` to your computer's LAN IP (e.g., `http://192.168.1.10:3000`) so Expo Go on your phone can reach the local API server.
+> **Physical phone note:** Expo Go automatically detects your laptop's Wi-Fi LAN IP when started via `npm run mobile:start` or `npm run mobile:clear`.
+
+### 3C. Build Direct-Install Android APK (No Play Store Required)
+
+1. **Deploy the Backend API to HTTPS** (so the APK works on 4G/5G anywhere, not just home Wi-Fi):
+   - Push this repo to GitHub and connect it to [Render](https://render.com) (auto-reads [`render.yaml`](./render.yaml) & [`Dockerfile`](./Dockerfile) in Singapore region next to Supabase `ap-southeast-1`).
+   - Add `NOTES_ENCRYPTION_KEY` (from your `.env`) and `SUPABASE_SERVICE_ROLE_KEY` in Render Environment Variables.
+   - Add `https://<your-render-url>/auth/confirmed` under Supabase Dashboard → Authentication → URL Configuration → Redirect URLs so new email sign-ups confirm directly on mobile.
+2. **Point `mobile/eas.json` to your live HTTPS URL**:
+   - Update `preview.env.EXPO_PUBLIC_API_URL` in [`mobile/eas.json`](./mobile/eas.json) with your Render URL (e.g., `https://period-tracker-api.onrender.com`).
+3. **Build the downloadable `.apk` via EAS Cloud**:
+   ```bash
+   npm install -g eas-cli
+   eas login
+   npm run mobile:apk
+   ```
+   Scan the generated QR code on your Android phone to download and install `Win` directly.
 
 ### 4. Tests & Live PostgreSQL RLS Verification
 

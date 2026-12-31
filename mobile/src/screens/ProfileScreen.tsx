@@ -14,6 +14,7 @@ import {
 import { AppText, getInputFontStyle } from '../components/AppText';
 import { FadeInView, ScalePressable } from '../components/Motion';
 import { SettingsSkeleton } from '../components/Skeleton';
+import { GIFT_DEDICATION, GIFT_RECIPIENT_NAME } from '../config/gift';
 import { interpolate, useI18n } from '../i18n';
 import { getTodayLocalIso, trackerApi } from '../services/api';
 import { hapticConfirm, hapticError, hapticSelection, hapticSuccess } from '../services/haptics';
@@ -133,9 +134,10 @@ function StepperRow({
 
 interface Props {
   onDataMutated: () => void;
+  onOpenGiftNote: () => void;
 }
 
-export function ProfileScreen({ onDataMutated }: Props) {
+export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
   const { lang, setLang, t } = useI18n();
   const { colors, preference, setPreference } = useTheme();
   const inputFont = getInputFontStyle(lang);
@@ -270,7 +272,7 @@ export function ProfileScreen({ onDataMutated }: Props) {
     setFeedback(null);
     try {
       const content = await trackerApi.exportData(format);
-      const filename = `period-tracker-export-${new Date().toISOString().slice(0, 10)}.${format}`;
+      const filename = `win-cycle-export-${new Date().toISOString().slice(0, 10)}.${format}`;
 
       if (Platform.OS === 'web') {
         const blob = new Blob([content], {
@@ -343,12 +345,9 @@ export function ProfileScreen({ onDataMutated }: Props) {
   }
 
   const avatarPalette = getAvatarTonePalette(colors, avatarColor);
-  const resolvedName = displayName.trim() || t.profile.unnamed;
-  const initialChar = displayName.trim()
-    ? displayName.trim().charAt(0).toUpperCase()
-    : email
-      ? email.charAt(0).toUpperCase()
-      : null;
+  const resolvedName = displayName.trim() || GIFT_RECIPIENT_NAME;
+  const initialChar = resolvedName.charAt(0).toUpperCase();
+  const keepsake = GIFT_DEDICATION[lang];
   const parsedAge =
     birthYearText.trim().length === 4 && !Number.isNaN(Number(birthYearText))
       ? new Date().getFullYear() - Number(birthYearText)
@@ -946,6 +945,32 @@ export function ProfileScreen({ onDataMutated }: Props) {
             </FadeInView>
           )}
 
+          {/* Personal Keepsake Note */}
+          <ScalePressable
+            style={[
+              styles.keepsakeRow,
+              { backgroundColor: colors.primarySoft, borderColor: colors.primaryBorder },
+            ]}
+            onPress={() => {
+              hapticSelection();
+              onOpenGiftNote();
+            }}
+            accessibilityLabel={keepsake.keepsakeTitle}
+          >
+            <View style={[styles.keepsakeIconWrap, { backgroundColor: colors.surface }]}>
+              <Ionicons name="heart-outline" size={18} color={colors.primary} />
+            </View>
+            <View style={styles.flex1}>
+              <AppText variant="body" weight="semibold" color={colors.primaryDark}>
+                {keepsake.keepsakeTitle}
+              </AppText>
+              <AppText variant="caption" color={colors.textSecondary}>
+                {keepsake.keepsakeSubtitle}
+              </AppText>
+            </View>
+            <Ionicons name="chevron-forward" size={17} color={colors.primary} />
+          </ScalePressable>
+
           <ScalePressable
             style={[
               styles.signOutBtn,
@@ -1164,6 +1189,23 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.sm,
     minHeight: 44,
     paddingVertical: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  keepsakeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    marginTop: 4,
+  },
+  keepsakeIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },

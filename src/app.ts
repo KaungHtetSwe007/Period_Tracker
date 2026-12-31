@@ -145,7 +145,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>LunaFlow — Email Confirmed</title>
+  <title>Win | Email Confirmed</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #FFFBF9; color: #1F1A1D; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 20px; }
     .card { background: #fff; border: 1px solid #F3E5E7; border-radius: 20px; padding: 28px 24px; max-width: 380px; text-align: center; box-shadow: 0 8px 24px rgba(46,16,25,0.08); }
@@ -159,8 +159,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     <div class="icon">✓</div>
     <h1>Email Confirmed</h1>
     <p>အီးမေးလ် အတည်ပြုပြီးပါပြီ။</p>
-    <p>You can now return to the <strong>LunaFlow</strong> app and sign in.</p>
-    <p><strong>LunaFlow</strong> App ထဲပြန်ဝင်ပြီး Sign In လုပ်နိုင်ပါပြီ။</p>
+    <p>You can now return to the <strong>Win</strong> app and sign in.</p>
+    <p><strong>Win</strong> App ထဲပြန်ဝင်ပြီး Sign In လုပ်နိုင်ပါပြီ။</p>
   </div>
 </body>
 </html>`;

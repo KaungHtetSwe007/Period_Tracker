@@ -1,0 +1,39 @@
+# Render Blueprint — 1-Click HTTPS Deploy for Period Tracker Backend API
+# Deployed in Singapore region to co-locate with Supabase ap-southeast-1 (<5ms DB latency)
+services:
+  - type: web
+    name: period-tracker-api
+    runtime: docker
+    region: singapore
+    plan: free
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: 3000
+      - key: LOG_LEVEL
+        value: info
+      - key: TRUST_PROXY
+        value: "1"
+      - key: CORS_ORIGINS
+        value: "*"
+      - key: SUPABASE_URL
+        value: https://svrgalipsptiktykeqra.supabase.co
+      - key: SUPABASE_ANON_KEY
+        value: sb_publishable_7M6CBTKRyZ4nDZVCww3bcA_47CneCJt
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: NOTES_ENCRYPTION_KEY
+        sync: false
+      - key: NOTES_ENCRYPTION_KEY_VERSION
+        value: v1
+      - key: RATE_LIMIT_IP_MAX
+        value: 240
+      - key: RATE_LIMIT_MAX
+        value: 120
+      - key: RATE_LIMIT_WINDOW_MS
+        value: 60000

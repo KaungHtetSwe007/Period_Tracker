@@ -1,20 +1,33 @@
 {
   "expo": {
-    "name": "LunaFlow Period Tracker",
+    "name": "Win",
     "slug": "period-tracker",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F9F8F4"
+    },
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.periodtracker.app"
+      "bundleIdentifier": "com.win.periodtracker"
     },
     "android": {
-      "package": "com.periodtracker.app",
+      "package": "com.win.periodtracker",
+      "versionCode": 1,
+      "edgeToEdgeEnabled": true,
       "adaptiveIcon": {
-        "backgroundColor": "#FFF1F2"
-      }
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#F9F8F4"
+      },
+      "permissions": [
+        "POST_NOTIFICATIONS",
+        "RECEIVE_BOOT_COMPLETED"
+      ]
     },
     "web": {
       "bundler": "metro"

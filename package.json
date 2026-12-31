@@ -27,7 +27,8 @@
     "mobile:android": "npm --prefix mobile run android",
     "mobile:ios": "npm --prefix mobile run ios",
     "mobile:web": "npm --prefix mobile run web",
-    "mobile:typecheck": "npm --prefix mobile run typecheck"
+    "mobile:typecheck": "npm --prefix mobile run typecheck",
+    "mobile:apk": "npm --prefix mobile run build:apk"
   },
   "dependencies": {
     "@fastify/compress": "^8.0.1",

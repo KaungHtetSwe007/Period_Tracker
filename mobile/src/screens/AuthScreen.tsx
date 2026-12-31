@@ -86,8 +86,8 @@ export function AuthScreen() {
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
           <View style={styles.innerColumn}>
             <FadeInView delay={0} distance={8} style={styles.topRow}>
-              <AppText variant="micro" uppercase numeric bounded color={colors.textMuted}>
-                LUNAFLOW
+              <AppText variant="micro" uppercase numeric bounded color={colors.primary}>
+                FOR WIN
               </AppText>
               <LanguageToggle />
             </FadeInView>
@@ -101,7 +101,7 @@ export function AuthScreen() {
                     { backgroundColor: colors.surface, borderColor: colors.primaryBorder },
                   ]}
                 >
-                  <Ionicons name="water-outline" size={30} color={colors.primary} />
+                  <Ionicons name="heart-outline" size={28} color={colors.primary} />
                 </View>
               </View>
               <AppText variant="display" numeric style={styles.appTitle}>

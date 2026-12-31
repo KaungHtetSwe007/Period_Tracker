@@ -68,7 +68,9 @@ async function getAccessToken(): Promise<string> {
   return token;
 }
 
-const REQUEST_TIMEOUT_MS = 10_000;
+const IS_REMOTE_HTTPS = API_BASE_URL.startsWith('https://');
+// Remote free-tier hosts (e.g. Render) can cold-start in 25-40s after idle; LAN stays fast at 10s.
+const REQUEST_TIMEOUT_MS = IS_REMOTE_HTTPS ? 45_000 : 10_000;
 
 async function apiRequest<T>(
   path: string,
@@ -96,12 +98,16 @@ async function apiRequest<T>(
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
       throw new ApiClientError(
-        `API timeout (${API_BASE_URL}). Check Wi-Fi LAN IP, backend server, or firewall (port 3000).`,
+        IS_REMOTE_HTTPS
+          ? `Server is waking up or timed out (${API_BASE_URL}). Please try again in a few seconds.`
+          : `API timeout (${API_BASE_URL}). Check Wi-Fi LAN IP, backend server, or firewall (port 3000).`,
         408,
       );
     }
     throw new ApiClientError(
-      `Cannot connect to API (${API_BASE_URL}). Make sure backend is running and phone is on the same Wi-Fi.`,
+      IS_REMOTE_HTTPS
+        ? `Cannot connect to server (${API_BASE_URL}). Check your internet connection and try again.`
+        : `Cannot connect to API (${API_BASE_URL}). Make sure backend is running and phone is on the same Wi-Fi.`,
       0,
     );
   } finally {

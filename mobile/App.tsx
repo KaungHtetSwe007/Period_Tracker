@@ -25,8 +25,11 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppText } from './src/components/AppText';
+import { GiftWelcomeModal } from './src/components/GiftWelcomeModal';
 import { useReducedMotion } from './src/components/Motion';
+import { GIFT_WELCOME_SEEN_KEY } from './src/config/gift';
 import { I18nProvider, useI18n } from './src/i18n';
 import { AuthScreen } from './src/screens/AuthScreen';
 import { CalendarScreen } from './src/screens/CalendarScreen';
@@ -50,7 +53,7 @@ const TAB_ICONS: Record<
   profile: { active: 'person', inactive: 'person-outline' },
 };
 
-function AuthenticatedShell() {
+function AuthenticatedShell({ onOpenGiftNote }: { onOpenGiftNote: () => void }) {
   const { t } = useI18n();
   const { colors, isDark } = useTheme();
   const reduced = useReducedMotion();
@@ -134,7 +137,9 @@ function AuthenticatedShell() {
         {activeTab === 'insights' ? (
           <InsightsScreen refreshSignal={refreshSignal} onDataMutated={notifyMutated} />
         ) : null}
-        {activeTab === 'profile' ? <ProfileScreen onDataMutated={notifyMutated} /> : null}
+        {activeTab === 'profile' ? (
+          <ProfileScreen onDataMutated={notifyMutated} onOpenGiftNote={onOpenGiftNote} />
+        ) : null}
       </Animated.View>
 
       {/* Dark/Light-aware Floating Pill Dock (centered at 640px max on Web) */}
@@ -203,6 +208,26 @@ function RootRouter() {
   const { colors, isDark } = useTheme();
   const [session, setSession] = useState<Session | null>(null);
   const [booting, setBooting] = useState(true);
+  const [showGiftModal, setShowGiftModal] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    void AsyncStorage.getItem(GIFT_WELCOME_SEEN_KEY)
+      .then((seen) => {
+        if (mounted && seen !== '1') {
+          setShowGiftModal(true);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const handleCloseGiftModal = () => {
+    setShowGiftModal(false);
+    void AsyncStorage.setItem(GIFT_WELCOME_SEEN_KEY, '1').catch(() => undefined);
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -242,10 +267,11 @@ function RootRouter() {
           <ActivityIndicator size="large" color={colors.primary} />
         </View>
       ) : session ? (
-        <AuthenticatedShell />
+        <AuthenticatedShell onOpenGiftNote={() => setShowGiftModal(true)} />
       ) : (
         <AuthScreen />
       )}
+      <GiftWelcomeModal visible={showGiftModal} onClose={handleCloseGiftModal} />
     </>
   );
 }

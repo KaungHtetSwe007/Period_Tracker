@@ -1,0 +1,40 @@
+{
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "local"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "https://svrgalipsptiktykeqra.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_7M6CBTKRyZ4nDZVCww3bcA_47CneCJt"
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "https://svrgalipsptiktykeqra.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_7M6CBTKRyZ4nDZVCww3bcA_47CneCJt",
+        "EXPO_PUBLIC_API_URL": "https://period-tracker-api.onrender.com"
+      }
+    },
+    "production": {
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "https://svrgalipsptiktykeqra.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_7M6CBTKRyZ4nDZVCww3bcA_47CneCJt",
+        "EXPO_PUBLIC_API_URL": "https://period-tracker-api.onrender.com"
+      }
+    }
+  }
+}

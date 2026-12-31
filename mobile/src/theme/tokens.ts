@@ -40,6 +40,7 @@ export interface ColorTokens {
   danger: string;
   dangerSoft: string;
   skeleton: string;
+  scrim: string;
   shadowColor: string;
 }
 
@@ -82,6 +83,7 @@ export const LIGHT_COLORS: ColorTokens = {
   danger: '#B93838',
   dangerSoft: '#FCEAEA',
   skeleton: '#EAE4DD',
+  scrim: 'rgba(24, 21, 22, 0.48)',
   shadowColor: '#1E1418',
 };
 
@@ -124,6 +126,7 @@ export const DARK_COLORS: ColorTokens = {
   danger: '#E86A6A',
   dangerSoft: '#361D1D',
   skeleton: '#2A2528',
+  scrim: 'rgba(0, 0, 0, 0.68)',
   shadowColor: '#000000',
 };
 

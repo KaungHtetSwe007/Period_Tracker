@@ -1,0 +1,16 @@
+node_modules
+dist
+mobile
+coverage
+tests
+scripts
+supabase
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+docker-compose.yml
+README.md
+MOBILE-DESIGN.md
+*.log

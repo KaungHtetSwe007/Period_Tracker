@@ -13,7 +13,12 @@ import { CycleRing } from '../components/CycleRing';
 import { LanguageToggle } from '../components/LanguageToggle';
 import { FadeInView, ScalePressable } from '../components/Motion';
 import { DashboardSkeleton } from '../components/Skeleton';
-import { interpolate, useI18n } from '../i18n';
+import {
+  getDailyCareNote,
+  getPersonalizedGreeting,
+  GIFT_RECIPIENT_NAME,
+} from '../config/gift';
+import { useI18n } from '../i18n';
 import { getTodayLocalIso, trackerApi } from '../services/api';
 import { hapticConfirm, hapticError, hapticSelection, hapticSuccess } from '../services/haptics';
 import { useTheme } from '../theme/ThemeContext';
@@ -159,10 +164,18 @@ export function DashboardScreen({
   }
 
   const todayIso = dashboard?.date ?? getTodayLocalIso();
-  const displayName = profile?.display_name?.trim();
+  const displayName = profile?.display_name?.trim() || GIFT_RECIPIENT_NAME;
   const isMenstrualToday =
     todayFlow === 'light' || todayFlow === 'medium' || todayFlow === 'heavy';
   const showQuickSetup = dashboard?.current_phase === 'uninitialized';
+  const careNoteIcon: keyof typeof Ionicons.glyphMap =
+    dashboard?.current_phase === 'menstrual' || dashboard?.current_phase === 'luteal'
+      ? 'heart-outline'
+      : 'leaf-outline';
+  const careNoteIconColor =
+    dashboard?.current_phase === 'menstrual' || dashboard?.current_phase === 'luteal'
+      ? colors.primary
+      : colors.ovulatory;
 
   return (
     <ScrollView
@@ -188,19 +201,13 @@ export function DashboardScreen({
             accessibilityLabel={t.tabs.profile}
           >
             <View style={[styles.miniAvatar, { backgroundColor: colors.primarySoft }]}>
-              {displayName ? (
-                <AppText variant="caption" weight="bold" bounded color={colors.primary}>
-                  {displayName.charAt(0).toUpperCase()}
-                </AppText>
-              ) : (
-                <Ionicons name="person-outline" size={16} color={colors.primary} />
-              )}
+              <AppText variant="caption" weight="bold" bounded color={colors.primary}>
+                {displayName.charAt(0).toUpperCase()}
+              </AppText>
             </View>
             <View style={styles.flex1}>
               <AppText variant="heading" weight="bold" numberOfLines={1}>
-                {displayName
-                  ? interpolate(t.dashboard.greetingNamed, { name: displayName })
-                  : t.appName}
+                {getPersonalizedGreeting(lang, profile?.display_name)}
               </AppText>
               <AppText variant="caption" color={colors.textMuted}>
                 {formatFullDate(todayIso, lang)}
@@ -346,21 +353,30 @@ export function DashboardScreen({
               </FadeInView>
             ) : null}
 
-            {/* Daily Phase Guidance Tip */}
+            {/* Daily Care Note for Win */}
             <FadeInView
               delay={110}
               style={[
                 styles.tipBox,
-                { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                {
+                  backgroundColor:
+                    dashboard.current_phase === 'menstrual'
+                      ? colors.primarySoft
+                      : colors.surfaceMuted,
+                  borderColor:
+                    dashboard.current_phase === 'menstrual'
+                      ? colors.primaryBorder
+                      : colors.border,
+                },
               ]}
             >
-              <Ionicons name="leaf-outline" size={17} color={colors.ovulatory} />
+              <Ionicons name={careNoteIcon} size={17} color={careNoteIconColor} />
               <View style={styles.flex1}>
                 <AppText variant="caption" weight="semibold" color={colors.text}>
                   {t.dashboard.phaseTipTitle}
                 </AppText>
                 <AppText variant="caption" color={colors.textSecondary}>
-                  {t.phaseTips[dashboard.current_phase]}
+                  {getDailyCareNote(dashboard.current_phase, todayIso, lang)}
                 </AppText>
               </View>
             </FadeInView>
