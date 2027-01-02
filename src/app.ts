@@ -144,6 +144,26 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     status: 'ready',
   }));
 
+  // Public latest app release metadata for in-app update prompts
+  app.get('/v1/app-version', async (request, reply) => {
+    const query = request.query as { platform?: string };
+    const platform = query.platform === 'ios' ? 'ios' : 'android';
+    if (!config.SUPABASE_SERVICE_ROLE_KEY) {
+      return reply.code(200).send({ release: null });
+    }
+    const adminClient = createAdminSupabaseClient(config);
+    const { data, error } = await adminClient
+      .from('app_releases')
+      .select('platform, latest_version, latest_version_code, download_url, release_notes, force_update, updated_at')
+      .eq('platform', platform)
+      .maybeSingle();
+
+    if (error) {
+      return reply.code(500).send({ error: 'DatabaseError', message: error.message });
+    }
+    return reply.code(200).send({ release: data ?? null });
+  });
+
   // Friendly bilingual landing page for Supabase Auth email confirmation redirects
   app.get('/auth/confirmed', async (_request, reply) => {
     const html = `<!DOCTYPE html>

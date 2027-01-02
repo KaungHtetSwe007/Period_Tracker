@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "910870495343",
+    "project_id": "period-tracker7",
+    "storage_bucket": "period-tracker7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:910870495343:android:f3c1fc74d53f8a33180d9a",
+        "android_client_info": {
+          "package_name": "com.win.periodtracker"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCqz3rJvjrzYFUrRU6zfjfox2rO4l6oYro"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

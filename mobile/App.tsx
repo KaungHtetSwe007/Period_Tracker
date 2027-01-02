@@ -12,6 +12,7 @@ import {
 } from '@expo-google-fonts/plus-jakarta-sans';
 import { Ionicons } from '@expo/vector-icons';
 import type { Session } from '@supabase/supabase-js';
+import Constants from 'expo-constants';
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useRef, useState } from 'react';
@@ -29,6 +30,7 @@ import { AppTabBar } from './src/components/AppTabBar';
 import { BootSplashScreen } from './src/components/BootSplashScreen';
 import { GiftWelcomeModal } from './src/components/GiftWelcomeModal';
 import { useReducedMotion } from './src/components/Motion';
+import { UpdateModal } from './src/components/UpdateModal';
 import { GIFT_WELCOME_SEEN_KEY } from './src/config/gift';
 import { I18nProvider, useI18n } from './src/i18n';
 import { AuthScreen } from './src/screens/AuthScreen';
@@ -43,7 +45,7 @@ import {
 } from './src/services/reminders';
 import { supabase } from './src/services/supabase';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
-import type { GiftMessage } from './src/types/api';
+import type { AppReleaseInfo, GiftMessage } from './src/types/api';
 
 type TabKey = 'today' | 'calendar' | 'insights' | 'profile';
 
@@ -179,10 +181,34 @@ function RootRouter() {
   const [booting, setBooting] = useState(true);
   const [minSplashDone, setMinSplashDone] = useState(false);
   const [showGiftModal, setShowGiftModal] = useState(false);
+  const [availableUpdate, setAvailableUpdate] = useState<AppReleaseInfo | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => setMinSplashDone(true), 1200);
     return () => clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    const currentCode = Constants.expoConfig?.android?.versionCode ?? 1;
+    const checkUpdate = () => {
+      void trackerApi
+        .getAppVersion()
+        .then((rel) => {
+          if (mounted && rel && rel.latest_version_code > currentCode) {
+            setAvailableUpdate(rel);
+          }
+        })
+        .catch(() => undefined);
+    };
+    checkUpdate();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') checkUpdate();
+    });
+    return () => {
+      mounted = false;
+      sub.remove();
+    };
   }, []);
 
   useEffect(() => {
@@ -248,6 +274,12 @@ function RootRouter() {
       )}
       {!showLoading ? (
         <GiftWelcomeModal visible={showGiftModal} onClose={handleCloseGiftModal} />
+      ) : null}
+      {!showLoading ? (
+        <UpdateModal
+          release={availableUpdate}
+          onDismiss={() => setAvailableUpdate(null)}
+        />
       ) : null}
     </>
   );

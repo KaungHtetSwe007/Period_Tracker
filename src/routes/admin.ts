@@ -9,6 +9,15 @@ const createMessageSchema = z.object({
   body: z.string().trim().min(1, 'Message is required').max(1000),
 });
 
+const upsertReleaseSchema = z.object({
+  platform: z.enum(['android', 'ios']).optional().default('android'),
+  latest_version: z.string().trim().min(1).max(32),
+  latest_version_code: z.coerce.number().int().min(1).max(100000),
+  download_url: z.string().trim().url('Download URL must be a valid https:// URL').max(2048),
+  release_notes: z.string().trim().max(1000).optional().default(''),
+  force_update: z.boolean().optional().default(false),
+});
+
 function timingSafeMatch(expected: string, provided: string): boolean {
   const a = Buffer.from(expected, 'utf8');
   const b = Buffer.from(provided, 'utf8');
@@ -100,6 +109,26 @@ const ADMIN_HTML = `<!DOCTYPE html>
 
       <div class="card">
         <div class="msg-top" style="margin-bottom:12px">
+          <strong style="font-size:14px">App Update / Release (In-App Pop-Up)</strong>
+        </div>
+        <div id="relStatus" class="status"></div>
+        <label for="relVer">Latest Version Name (e.g. 1.0.2)</label>
+        <input id="relVer" type="text" placeholder="1.0.2" />
+        <label for="relCode">Version Code (must be higher than installed app, e.g. 4)</label>
+        <input id="relCode" type="number" min="1" placeholder="4" />
+        <label for="relUrl">APK Download URL (EAS / GitHub Releases)</label>
+        <input id="relUrl" type="url" placeholder="https://expo.dev/artifacts/eas/..." />
+        <label for="relNotes">What's New (Release Notes)</label>
+        <textarea id="relNotes" style="min-height:70px" placeholder="UI အသစ်နဲ့ Notification ပြင်ဆင်ပြီးပါပြီ..."></textarea>
+        <label style="display:flex;align-items:center;gap:8px;margin-bottom:14px;cursor:pointer">
+          <input id="relForce" type="checkbox" style="width:auto;margin:0" />
+          <span>Force Update (hide "Later" button)</span>
+        </label>
+        <button class="btn-secondary" style="width:100%" onclick="saveRelease()">Publish App Update</button>
+      </div>
+
+      <div class="card">
+        <div class="msg-top" style="margin-bottom:12px">
           <strong style="font-size:14px">Sent Messages</strong>
           <button class="btn-del" style="color:var(--muted)" onclick="loadMessages()">Refresh</button>
         </div>
@@ -138,6 +167,7 @@ const ADMIN_HTML = `<!DOCTYPE html>
         document.getElementById('appArea').classList.remove('hidden');
         document.getElementById('logoutBtn').classList.remove('hidden');
         loadMessages();
+        loadRelease();
       } catch (e) {
         showStatus('loginErr', 'err', e.message);
       }
@@ -201,6 +231,38 @@ const ADMIN_HTML = `<!DOCTYPE html>
         \`).join('');
       } catch (e) {
         list.textContent = e.message;
+      }
+    }
+
+    async function loadRelease() {
+      try {
+        const { release } = await api('/admin/api/release');
+        if (!release) return;
+        document.getElementById('relVer').value = release.latest_version || '';
+        document.getElementById('relCode').value = release.latest_version_code || '';
+        document.getElementById('relUrl').value = release.download_url || '';
+        document.getElementById('relNotes').value = release.release_notes || '';
+        document.getElementById('relForce').checked = Boolean(release.force_update);
+      } catch {}
+    }
+
+    async function saveRelease() {
+      const latest_version = document.getElementById('relVer').value.trim();
+      const latest_version_code = Number(document.getElementById('relCode').value);
+      const download_url = document.getElementById('relUrl').value.trim();
+      const release_notes = document.getElementById('relNotes').value.trim();
+      const force_update = document.getElementById('relForce').checked;
+      if (!latest_version || !latest_version_code || !download_url) {
+        return showStatus('relStatus', 'err', 'Version, version code, and download URL are required.');
+      }
+      try {
+        await api('/admin/api/release', {
+          method: 'PUT',
+          body: JSON.stringify({ platform: 'android', latest_version, latest_version_code, download_url, release_notes, force_update }),
+        });
+        showStatus('relStatus', 'ok', 'Published! Win will see the Update pop-up next time she opens the app.');
+      } catch (e) {
+        showStatus('relStatus', 'err', e.message);
       }
     }
 
@@ -312,5 +374,50 @@ export async function registerAdminRoutes(app: FastifyInstance, config: AppConfi
       return reply.code(500).send({ error: 'DatabaseError', message: error.message });
     }
     return reply.code(200).send({ deleted: true });
+  });
+
+  // Get current published release metadata
+  app.get('/admin/api/release', async (request, reply) => {
+    if (!verifyAdmin(config, request, reply)) return;
+    const adminClient = createAdminSupabaseClient(config);
+    const { data, error } = await adminClient
+      .from('app_releases')
+      .select('platform, latest_version, latest_version_code, download_url, release_notes, force_update, updated_at')
+      .eq('platform', 'android')
+      .maybeSingle();
+
+    if (error) {
+      return reply.code(500).send({ error: 'DatabaseError', message: error.message });
+    }
+    return reply.code(200).send({ release: data ?? null });
+  });
+
+  // Publish or update latest app release for in-app update prompts
+  app.put('/admin/api/release', async (request, reply) => {
+    if (!verifyAdmin(config, request, reply)) return;
+    const body = upsertReleaseSchema.parse(request.body);
+    const adminClient = createAdminSupabaseClient(config);
+
+    const { data, error } = await adminClient
+      .from('app_releases')
+      .upsert(
+        {
+          platform: body.platform,
+          latest_version: body.latest_version,
+          latest_version_code: body.latest_version_code,
+          download_url: body.download_url,
+          release_notes: body.release_notes,
+          force_update: body.force_update,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'platform' },
+      )
+      .select('platform, latest_version, latest_version_code, download_url, release_notes, force_update, updated_at')
+      .single();
+
+    if (error) {
+      return reply.code(500).send({ error: 'DatabaseError', message: error.message });
+    }
+    return reply.code(200).send({ release: data });
   });
 }

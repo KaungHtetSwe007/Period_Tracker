@@ -142,3 +142,13 @@ export interface GiftMessage {
   is_read: boolean;
   created_at: string;
 }
+
+export interface AppReleaseInfo {
+  platform: 'android' | 'ios';
+  latest_version: string;
+  latest_version_code: number;
+  download_url: string;
+  release_notes: string;
+  force_update: boolean;
+  updated_at: string;
+}

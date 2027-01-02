@@ -1,6 +1,7 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import type {
+  AppReleaseInfo,
   Cycle,
   DailyLog,
   DashboardState,
@@ -311,5 +312,14 @@ export const trackerApi = {
 
     const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(path);
     return `${urlData.publicUrl}?v=${Date.now()}`;
+  },
+
+  async getAppVersion(): Promise<AppReleaseInfo | null> {
+    if (Platform.OS === 'web') return null;
+    const platform = Platform.OS === 'ios' ? 'ios' : 'android';
+    const res = await fetch(`${API_BASE_URL}/v1/app-version?platform=${platform}`);
+    if (!res.ok) return null;
+    const json = (await res.json()) as { release?: AppReleaseInfo | null };
+    return json.release ?? null;
   },
 };
