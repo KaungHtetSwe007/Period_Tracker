@@ -139,3 +139,88 @@ export function getDailyCareNote(phase: CyclePhase, dateIso: string, lang: Langu
   const idx = Math.abs(numericDay) % notes.length;
   return notes[idx] ?? notes[0] ?? '';
 }
+
+export interface ComfortOption {
+  type: string;
+  icon: 'cafe-outline' | 'heart-outline' | 'medkit-outline' | 'flame-outline';
+  my: string;
+  en: string;
+}
+
+export const COMFORT_OPTIONS: readonly ComfortOption[] = [
+  { type: 'chocolate', icon: 'cafe-outline', my: 'ချောကလက် လိုချင်တယ်', en: 'Craving chocolate' },
+  { type: 'hug', icon: 'heart-outline', my: 'ဖက်ထားပေး', en: 'Need a hug' },
+  { type: 'cramps', icon: 'medkit-outline', my: 'ဗိုက်နာနေတယ်', en: 'Having cramps' },
+  { type: 'warmth', icon: 'flame-outline', my: 'ရေနွေး / အပူလေး လိုချင်တယ်', en: 'Need something warm' },
+];
+
+export interface LoveCoupon {
+  id: string;
+  myTitle: string;
+  enTitle: string;
+  myDesc: string;
+  enDesc: string;
+}
+
+export const LOVE_COUPONS: readonly LoveCoupon[] = [
+  {
+    id: 'coupon_massage',
+    myTitle: 'ခြေနှိပ်ပေးမယ် (၁ ခါ)',
+    enTitle: '1x Foot & Shoulder Massage',
+    myDesc: 'ပင်ပန်းနေတဲ့ရက်မှာ အချိန်မရွေး သုံးလို့ရပါတယ်။',
+    enDesc: 'Redeem anytime you feel tired or sore.',
+  },
+  {
+    id: 'coupon_food',
+    myTitle: 'ဘာစားချင်စားချင် ဝယ်ကျွေးမယ်',
+    enTitle: 'Any Craving On Me',
+    myDesc: 'Win စားချင်တဲ့ မုန့်၊ အချိုပွဲ၊ ထမင်း ကြိုက်တာရွေးပါ။',
+    enDesc: 'Pick any meal, snack, or dessert you want.',
+  },
+  {
+    id: 'coupon_movie',
+    myTitle: 'Cozy Movie & Cuddle Night',
+    enTitle: 'Cozy Movie & Cuddle Night',
+    myDesc: 'Win ကြိုက်တဲ့ ဇာတ်ကားရွေးပြီး အေးအေးဆေးဆေး ကြည့်မယ်။',
+    enDesc: 'Your pick of movie, warm blankets, zero rush.',
+  },
+  {
+    id: 'coupon_chocolate',
+    myTitle: 'Chocolate & Warm Drink Pass',
+    enTitle: 'Chocolate & Warm Drink Pass',
+    myDesc: 'Period ရက်တွေအတွက် အထူးလက်မှတ်လေးပါ။',
+    enDesc: 'Special pass for cozy period days.',
+  },
+];
+
+/**
+ * Mood & symptom-aware comforting reply tailored to what Win logged today.
+ */
+export function getMoodCareNote(
+  mood: string | null | undefined,
+  symptoms: string[] | undefined,
+  lang: Language,
+): string | null {
+  const hasCramps = symptoms?.includes('cramps') ?? false;
+  if (hasCramps) {
+    return lang === 'my'
+      ? 'ဗိုက်နာနေရင် ကိုယ့်ကိုခေါ်နော်။ ရေနွေးအိတ်ကပ်ပြီး ခဏလှဲနားနေပါ။'
+      : 'Call me if your cramps hurt. Keep warm and let yourself rest.';
+  }
+  if (mood === 'sad') {
+    return lang === 'my'
+      ? 'စိတ်မကောင်းဖြစ်နေရင် တစ်ယောက်တည်း မနေနဲ့နော်။ Win ဘေးမှာ ကိုယ်အမြဲရှိတယ်။'
+      : 'You never have to carry heavy feelings alone. I am always right here for you.';
+  }
+  if (mood === 'anxious' || mood === 'irritable') {
+    return lang === 'my'
+      ? 'စိတ်ရှုပ်နေရင် အသက်ပြင်းပြင်းရှူပြီး ခဏနားလိုက်ပါနော်။ ဘာမှအလောတကြီး မလိုပါဘူး။'
+      : 'Take a slow breath and pause for a moment. Nothing needs to be rushed today.';
+  }
+  if (mood === 'fatigued') {
+    return lang === 'my'
+      ? 'အရမ်းပင်ပန်းနေပြီဆိုရင် ဒီနေ့ စောစောအိပ်ပြီး အားပြန်ဖြည့်ပါနော်။'
+      : 'You have done enough today. Rest early tonight and recharge.';
+  }
+  return null;
+}

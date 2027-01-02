@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { AppHeader } from '../components/AppHeader';
 import { AppText } from '../components/AppText';
+import { CouponsModal } from '../components/CouponsModal';
 import { CycleStatusCard } from '../components/CycleStatusCard';
 import { DayLogSheet } from '../components/DayLogSheet';
 import { InsightCard } from '../components/InsightCard';
@@ -21,7 +22,9 @@ import { DashboardSkeleton } from '../components/Skeleton';
 import { SymptomChip } from '../components/SymptomChip';
 import { WeekCalendarStrip, type WeekDay } from '../components/WeekCalendarStrip';
 import {
+  COMFORT_OPTIONS,
   getDailyCareNote,
+  getMoodCareNote,
   getPersonalizedGreeting,
   GIFT_RECIPIENT_NAME,
 } from '../config/gift';
@@ -64,6 +67,8 @@ export function DashboardScreen({
   const [savingFlow, setSavingFlow] = useState<FlowLevel | null>(null);
   const [quickSetupBusy, setQuickSetupBusy] = useState<number | null>(null);
   const [sheetDate, setSheetDate] = useState<string | null>(null);
+  const [showCoupons, setShowCoupons] = useState(false);
+  const [sendingComfort, setSendingComfort] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -105,6 +110,20 @@ export function DashboardScreen({
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 2600);
+  };
+
+  const handleComfortTap = async (type: string, label: string) => {
+    hapticConfirm();
+    setSendingComfort(type);
+    try {
+      await trackerApi.sendComfortRequest(type, label);
+      hapticSuccess();
+      showToast(lang === 'my' ? 'Kaung ဆီ ပို့ပြီးပါပြီ!' : 'Sent to Kaung!');
+    } catch {
+      hapticError();
+    } finally {
+      setSendingComfort(null);
+    }
   };
 
   const handleQuickFlow = async (flow: FlowLevel) => {
@@ -237,6 +256,8 @@ export function DashboardScreen({
 
   const displayName = profile?.display_name?.trim() || GIFT_RECIPIENT_NAME;
   const showQuickSetup = dashboard?.current_phase === 'uninitialized';
+  const todayLog = recentLogs[todayIso];
+  const moodCareText = getMoodCareNote(todayLog?.mood, todayLog?.symptoms, lang);
 
   return (
     <>
@@ -438,7 +459,7 @@ export function DashboardScreen({
                         : 'leaf-outline'
                     }
                     title={t.dashboard.phaseTipTitle}
-                    body={getDailyCareNote(dashboard.current_phase, todayIso, lang)}
+                    body={moodCareText ?? getDailyCareNote(dashboard.current_phase, todayIso, lang)}
                   />
                   <InsightCard
                     width={236}
@@ -471,6 +492,38 @@ export function DashboardScreen({
                       selected={todayFlow === level}
                       disabled={savingFlow !== null}
                       onPress={() => void handleQuickFlow(level)}
+                    />
+                  ))}
+                </View>
+              </FadeInView>
+
+              {/* Comfort Button & Coupons for Win */}
+              <FadeInView delay={135} style={styles.section}>
+                <SectionHeader
+                  title={lang === 'my' ? 'Kaung ကို ခေါ်မည်' : 'Call Kaung'}
+                  action={
+                    <TouchableOpacity
+                      onPress={() => {
+                        hapticSelection();
+                        setShowCoupons(true);
+                      }}
+                      hitSlop={8}
+                    >
+                      <AppText variant="caption" weight="semibold" color={colors.primary}>
+                        {lang === 'my' ? 'Coupons ကြည့်ရန်' : 'Coupons'}
+                      </AppText>
+                    </TouchableOpacity>
+                  }
+                />
+                <View style={styles.chipWrap}>
+                  {COMFORT_OPTIONS.map((opt) => (
+                    <SymptomChip
+                      key={opt.type}
+                      icon={opt.icon}
+                      label={lang === 'my' ? opt.my : opt.en}
+                      selected={sendingComfort === opt.type}
+                      disabled={sendingComfort !== null}
+                      onPress={() => void handleComfortTap(opt.type, opt.my)}
                     />
                   ))}
                 </View>
@@ -645,6 +698,7 @@ export function DashboardScreen({
           onDataMutated();
         }}
       />
+      <CouponsModal visible={showCoupons} onClose={() => setShowCoupons(false)} />
     </>
   );
 }

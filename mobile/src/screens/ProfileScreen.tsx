@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { AppText, getInputFontStyle } from '../components/AppText';
 import { BmiCard } from '../components/BmiCard';
+import { CouponsModal } from '../components/CouponsModal';
 import { FadeInView, ScalePressable } from '../components/Motion';
 import { PrimaryActionButton } from '../components/PrimaryActionButton';
 import { SectionHeader } from '../components/SectionHeader';
@@ -143,6 +144,8 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
   const [discreet, setDiscreet] = useState(true);
 
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [showCoupons, setShowCoupons] = useState(false);
+  const [secretTaps, setSecretTaps] = useState(0);
   const [deletePhrase, setDeletePhrase] = useState('');
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -423,9 +426,24 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
             </ScalePressable>
 
             <View style={styles.flex1}>
-              <AppText variant="title" numberOfLines={1}>
-                {resolvedName}
-              </AppText>
+              <ScalePressable
+                scaleTo={0.99}
+                onPress={() => {
+                  const next = secretTaps + 1;
+                  if (next >= 7) {
+                    setSecretTaps(0);
+                    hapticSuccess();
+                    onOpenGiftNote();
+                  } else {
+                    setSecretTaps(next);
+                  }
+                }}
+                accessibilityLabel={resolvedName}
+              >
+                <AppText variant="title" numberOfLines={1}>
+                  {resolvedName}
+                </AppText>
+              </ScalePressable>
               <View style={styles.subMetaRow}>
                 {email ? (
                   <AppText variant="caption" numeric color={colors.textMuted} numberOfLines={1}>
@@ -851,6 +869,15 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
               }}
             />
             <SettingsRow
+              icon="ticket-outline"
+              label={lang === 'my' ? 'Win အတွက် Coupons' : 'Coupons for Win'}
+              hint={lang === 'my' ? 'လက်ဆောင်ကတ်လေးများ ကြည့်ရန်' : 'Redeemable gift coupons'}
+              onPress={() => {
+                hapticSelection();
+                setShowCoupons(true);
+              }}
+            />
+            <SettingsRow
               icon="download-outline"
               label={t.profile.exportJson}
               value={busyAction === 'export-json' ? '...' : undefined}
@@ -928,6 +955,7 @@ export function ProfileScreen({ onDataMutated, onOpenGiftNote }: Props) {
           ) : null}
         </FadeInView>
       </View>
+      <CouponsModal visible={showCoupons} onClose={() => setShowCoupons(false)} />
     </ScrollView>
   );
 }

@@ -109,6 +109,14 @@ const ADMIN_HTML = `<!DOCTYPE html>
 
       <div class="card">
         <div class="msg-top" style="margin-bottom:12px">
+          <strong style="font-size:14px">Comfort &amp; Coupon Requests from Win</strong>
+          <button class="btn-del" style="color:var(--muted)" onclick="loadComfort()">Refresh</button>
+        </div>
+        <div id="comfortList" style="font-size:13px;color:var(--muted)">Loading...</div>
+      </div>
+
+      <div class="card">
+        <div class="msg-top" style="margin-bottom:12px">
           <strong style="font-size:14px">App Update / Release (In-App Pop-Up)</strong>
         </div>
         <div id="relStatus" class="status"></div>
@@ -168,6 +176,7 @@ const ADMIN_HTML = `<!DOCTYPE html>
         document.getElementById('logoutBtn').classList.remove('hidden');
         loadMessages();
         loadRelease();
+        loadComfort();
       } catch (e) {
         showStatus('loginErr', 'err', e.message);
       }
@@ -232,6 +241,30 @@ const ADMIN_HTML = `<!DOCTYPE html>
       } catch (e) {
         list.textContent = e.message;
       }
+    }
+
+    async function loadComfort() {
+      const el = document.getElementById('comfortList');
+      try {
+        const { requests } = await api('/admin/api/comfort');
+        if (!requests.length) { el.textContent = 'No comfort requests yet.'; return; }
+        el.innerHTML = requests.map((r) => \`
+          <div class="msg-item">
+            <div class="msg-top">
+              <span class="msg-title">\${esc(r.label)}</span>
+              \${r.is_done ? '' : '<button class="btn-del" style="color:var(--ok)" onclick="doneComfort(\\'' + r.id + '\\')">Mark Done</button>'}
+            </div>
+            <div class="msg-meta">
+              <span class="\${r.is_done ? 'pill-read' : 'pill-unread'}">\${r.is_done ? 'Handled' : 'Needs Kaung'}</span>
+              <span>\${new Date(r.created_at).toLocaleString()}</span>
+            </div>
+          </div>
+        \`).join('');
+      } catch (e) { el.textContent = e.message; }
+    }
+
+    async function doneComfort(id) {
+      try { await api('/admin/api/comfort/' + id + '/done', { method: 'POST' }); loadComfort(); } catch (e) { alert(e.message); }
     }
 
     async function loadRelease() {
@@ -374,6 +407,31 @@ export async function registerAdminRoutes(app: FastifyInstance, config: AppConfi
       return reply.code(500).send({ error: 'DatabaseError', message: error.message });
     }
     return reply.code(200).send({ deleted: true });
+  });
+
+  // List comfort & coupon requests from Win
+  app.get('/admin/api/comfort', async (request, reply) => {
+    if (!verifyAdmin(config, request, reply)) return;
+    const adminClient = createAdminSupabaseClient(config);
+    const { data, error } = await adminClient
+      .from('comfort_requests')
+      .select('id, request_type, label, is_done, created_at')
+      .order('created_at', { ascending: false })
+      .limit(30);
+    if (error) return reply.code(500).send({ error: 'DatabaseError', message: error.message });
+    return reply.code(200).send({ requests: data ?? [] });
+  });
+
+  app.post('/admin/api/comfort/:id/done', async (request, reply) => {
+    if (!verifyAdmin(config, request, reply)) return;
+    const params = z.object({ id: z.string().uuid() }).parse(request.params);
+    const adminClient = createAdminSupabaseClient(config);
+    const { error } = await adminClient
+      .from('comfort_requests')
+      .update({ is_done: true })
+      .eq('id', params.id);
+    if (error) return reply.code(500).send({ error: 'DatabaseError', message: error.message });
+    return reply.code(200).send({ done: true });
   });
 
   // Get current published release metadata

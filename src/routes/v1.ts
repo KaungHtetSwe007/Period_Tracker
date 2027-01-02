@@ -309,6 +309,35 @@ export async function registerV1Routes(
         return reply.code(200).send({ read: true });
       });
 
+      // POST /v1/comfort — Win taps a Comfort Button or redeems a Coupon -> visible in /admin
+      v1.post('/comfort', async (request, reply) => {
+        const body = z
+          .object({
+            request_type: z.string().trim().min(1).max(64),
+            label: z.string().trim().min(1).max(120),
+          })
+          .parse(request.body);
+
+        const userClient = createUserSupabaseClient(
+          options.config,
+          request.authContext!.accessToken,
+        );
+        const { data, error } = await userClient
+          .from('comfort_requests')
+          .insert({
+            user_id: request.authContext!.userId,
+            request_type: body.request_type,
+            label: body.label,
+          })
+          .select('id, request_type, label, is_done, created_at')
+          .single();
+
+        if (error) {
+          return reply.code(500).send({ error: 'DatabaseError', message: error.message });
+        }
+        return reply.code(201).send({ comfort: data });
+      });
+
       // GET /v1/push-tokens
       v1.get('/push-tokens', async (request, reply) => {
         const push_tokens = await request.trackerService!.listPushTokens();

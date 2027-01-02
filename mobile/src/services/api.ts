@@ -266,6 +266,13 @@ export const trackerApi = {
     });
   },
 
+  sendComfortRequest(request_type: string, label: string): Promise<{ comfort: { id: string } }> {
+    return apiRequest('/v1/comfort', {
+      method: 'POST',
+      body: { request_type, label },
+    });
+  },
+
   async uploadAvatar(
     localUri: string,
     mimeType = 'image/jpeg',
